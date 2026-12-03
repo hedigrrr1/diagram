@@ -1,0 +1,58 @@
+# Protected resources have separate data and revocation authority.
+# Two half-rights can read; a full right is required to write or release.
+def fractional(n: Int, replacement: Int) -> (Rights, Authority, Outcome, Outcome, Outcome, Outcome, Outcome) {
+    let name = "counter";
+    let (rights, admin, created) = cap_alloc(name,n);
+    let (left,right) = cap_split(rights);
+    let a = "counter";
+    let b = "counter";
+    let c = "counter";
+    let (l, read_a) = cap_read(left,a);
+    let (r, read_b) = cap_read(right,b);
+    let bad = 999;
+    let (l2, refused) = cap_write(l,c,bad);
+    let full = cap_join(l2,r);
+    let d = "counter";
+    let (updated, written) = cap_write(full,d,replacement);
+    return updated,admin,created,read_a,read_b,refused,written;
+}
+
+# Revocation can invalidate an outstanding read permission; it is not a write.
+def revoke(n: Int) -> (Rights, Authority, Outcome, Outcome, Outcome, Outcome) {
+    let name = "counter";
+    let (rights,admin,created) = cap_alloc(name,n);
+    let (borrowed,owner) = cap_split(rights);
+    let a = "counter";
+    let (new_admin,new_rights,revoked) = cap_revoke(admin,a);
+    let b = "counter";
+    let (stale,refused) = cap_read(borrowed,b);
+    let old = cap_join(stale,owner);
+    let clean = cap_retire(old);
+    let full = cap_join(clean,new_rights);
+    let c = "counter";
+    let (released,remaining_admin,freed) = cap_release(full,new_admin,c);
+    return released,remaining_admin,created,revoked,refused,freed;
+}
+
+# Named disjoint resources admit independent writes. These functions take
+# permissions as linear inputs, so merely knowing a name is insufficient.
+def write_left(r: Rights,n: Int) -> (Rights,Outcome) {
+    let name = "left";
+    let (next,result) = cap_write(r,name,n);
+    return next,result;
+}
+def write_right(r: Rights,n: Int) -> (Rights,Outcome) {
+    let name = "right";
+    let (next,result) = cap_write(r,name,n);
+    return next,result;
+}
+diagram independent_writes = write_left ** write_right;
+
+# Closed resource lifecycle, suitable for first-class Plan composition.
+def roundtrip(n: Int) -> (Rights, Authority, Outcome, Outcome) {
+    let a = "temp";
+    let (r,admin,created) = cap_alloc(a,n);
+    let b = "temp";
+    let (rest,next_admin,freed) = cap_release(r,admin,b);
+    return rest,next_admin,created,freed;
+}

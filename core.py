@@ -14,11 +14,14 @@ from effects import (Cell, Outcome, Fragment, Footprint, EMPTY, EFFECT_OPS,
                      footprint, execute as execute_effect)
 
 
+import permissions as caps
+
+
 class DiagramError(ValueError):
     pass
 
 
-TYPES = frozenset({'Int', 'Text', 'Bool', 'Path', 'Permit', 'File', 'Cell', 'Outcome'})
+TYPES = frozenset({'Int', 'Text', 'Bool', 'Path', 'Permit', 'File', 'Cell', 'Outcome', 'Rights', 'Authority'})
 UNRESTRICTED = frozenset({'Int', 'Text', 'Bool', 'Path', 'Cell', 'Outcome'})
 
 
@@ -93,6 +96,8 @@ PRIMITIVES = {
     'alloc_cell': Primitive(('Cell', 'Int'), ('Outcome',), None),
     'free_cell': Primitive(('Cell',), ('Outcome',), None),
 }
+PRIMITIVES.update({op: Primitive(ins, outs, None) for op, (ins, outs) in caps.SIGNATURES.items()})
+WORLD_OPS = EFFECT_OPS | caps.STATEFUL
 GENERIC = frozenset({'id', 'copy', 'drop', 'const'})
 
 
@@ -101,7 +106,9 @@ def value_type(x):
     if type(x) is int: return 'Int'
     if type(x) is str: return 'Text'
     if isinstance(x, Cell) and type(x.name) is str: return 'Cell'
-    if isinstance(x, Outcome) and type(x.ok) is bool and ((x.ok and type(x.value) is int and x.error is None) or (not x.ok and x.value is None and x.error in ('missing', 'exists', 'exhausted'))): return 'Outcome'
+    if isinstance(x, Outcome) and type(x.ok) is bool and ((x.ok and type(x.value) is int and x.error is None) or (not x.ok and x.value is None and x.error in ('missing', 'exists', 'exhausted', 'denied', 'stale', 'invalid_name', 'invalid_ratio'))): return 'Outcome'
+    if type(x) is caps.Rights: return 'Rights'
+    if type(x) is caps.Authority: return 'Authority'
     if isinstance(x, Permit) and type(x.token) is str and x.token: return 'Permit'
     if isinstance(x, Path) and type(x.name) is str and type(x.content) is str: return 'Path'
     if isinstance(x, File) and value_type(x.permit) == 'Permit' and value_type(x.path) == 'Path' and type(x.offset) is int and 0 <= x.offset <= len(x.path.content): return 'File'
@@ -133,7 +140,8 @@ def eval_node(n, args):
     if n.op == 'id': return args
     if n.op == 'copy': return args * 2
     if n.op == 'drop': return ()
-    if n.op in EFFECT_OPS: raise DiagramError('shared effects require a machine world')
+    if n.op in WORLD_OPS: raise DiagramError('shared effects require a machine world')
+    if n.op in caps.SIGNATURES: return caps.execute(n.op, args)[0]
     return PRIMITIVES[n.op].evaluate(*args)
 
 
@@ -145,7 +153,7 @@ def analyse_node(n, known):
     """Abstract interpretation: only propagate provably constant names."""
     args = tuple(known.get(w) for w in n.inputs)
     name = args[0].name if n.op in EFFECT_OPS and isinstance(args[0], Cell) else None
-    effect = footprint(n.op, name)
+    effect = caps.footprint(n.op, args) if n.op in caps.SIGNATURES else footprint(n.op, name)
     if n.op == 'const': out = (n.literal,)
     elif n.op == 'id': out = args
     elif n.op == 'copy': out = args * 2
@@ -402,7 +410,7 @@ def optimize(d):
     d.validate()
     # This destructive optimizer has no history-preservation contract.
     # Do not rebuild effectful or explicitly ordered diagrams.
-    if d.orders or any(n.op in EFFECT_OPS for n in d.nodes): return d
+    if d.orders or any(n.op in WORLD_OPS or n.op in caps.SIGNATURES for n in d.nodes): return d
     current = d
     rules = {('inc', 'dec'), ('dec', 'inc'), ('reverse', 'reverse'), ('not', 'not')}
     while True:
@@ -489,14 +497,23 @@ class Machine:
             raise DiagramError('machine needs a full resource world')
         self.initial_world = self.world
         self.capacity = self.world.capacity
+        # Older host-created worlds may lack the new coordinate. Normalize
+        # only an empty legacy vault; an incomplete nonempty vault is invalid.
+        if self.world.vault_free is None:
+            if self.world.vault: raise DiagramError('missing protected pool')
+            self.world = Fragment(self.world.cells, self.world.free, (), 0)
+            self.initial_world = self.world
+        self.vault_capacity = self.world.vault_capacity
         self.fused_pairs = []
         self._check_resources(self.live, self.world)
 
     def _check_resources(self, live, world):
         if sorted(tokens(live.values())) != self.initial_tokens:
             raise DiagramError('linear capability invariant violated')
-        if world.capacity != self.capacity:
+        if world.capacity != self.capacity or world.vault_capacity != self.vault_capacity:
             raise DiagramError('pool conservation invariant violated')
+        try: caps.check_ledger(live.values(), world)
+        except ValueError as exc: raise DiagramError(str(exc)) from exc
 
     def ready(self):
         return [n.id for n in self.diagram.nodes if n.id not in self.history and self.pred[n.id] <= self.history.keys() and all(w in self.live for w in n.inputs)]
@@ -507,6 +524,16 @@ class Machine:
             raise DiagramError(f'primitive {n.op} violated its signature')
         if sorted(tokens(step.inputs)) != sorted(tokens(step.outputs)):
             raise DiagramError('primitive violated local capability conservation')
+        if n.op in caps.SIGNATURES:
+            actual = caps.footprint(n.op, step.inputs, actual=True)
+            if step.effect != actual:
+                raise DiagramError('invalid capability footprint')
+            expected, after = caps.execute(n.op, step.inputs, step.before)
+            if step.outputs != expected or step.after != after:
+                raise DiagramError('invalid capability transition')
+        elif any(type(v) in (caps.Rights, caps.Authority) for v in step.inputs + step.outputs):
+            if n.op != 'id' or step.inputs != step.outputs:
+                raise DiagramError('invalid transport of protected permissions')
         if not self.static_effects[n.id].covers(step.effect):
             raise DiagramError('runtime effect outside static certificate')
         unchanged = step.effect.locations - step.effect.writes
@@ -518,7 +545,12 @@ class Machine:
     def _evaluate(self, i):
         n = self.nodes[i]
         args = tuple(self.live[w] for w in n.inputs)
-        if n.op in EFFECT_OPS:
+        if n.op in caps.SIGNATURES:
+            effect = caps.footprint(n.op, args, actual=True)
+            before = self.world.project(effect.locations)
+            outs, after = caps.execute(n.op, args, before)
+            step = Step(i, args, tuple(outs), effect, before, after)
+        elif n.op in EFFECT_OPS:
             effect = footprint(n.op, args[0].name)
             before = self.world.project(effect.locations)
             outs, after = execute_effect(n.op, args, before)

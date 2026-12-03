@@ -1,0 +1,4 @@
+// Higher-order functions manipulate closed diagram code, not live rights.
+// Both plans are imported by --plan, and compose only if their boundaries fit.
+let both f g = tensor_plan(f,g) in
+both(write_left,write_right)

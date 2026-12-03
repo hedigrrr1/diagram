@@ -1,6 +1,6 @@
 # Language guide
 
-Reference for the `.cat` diagram language, the `.df` functional frontend and the command-line tools in version 0.3.0. Run commands from the repository root.
+Reference for the `.cat` diagram language, the `.df` functional frontend and the command-line tools in version 0.5.0. For structured tasks, channels and cancellation, see [the task guide](TASKS.md). Run commands from the repository root.
 
 ## Quick start
 
@@ -30,7 +30,7 @@ diagram independent = twice ** shout;
 
 `f >> g` means g after f. `**` is independent composition: it is always available for the pure built-in fragment, but is partial for shared-state programs. The checker rejects conflicting cross-branch effects rather than pretending that shared-state computations form a symmetric monoidal category. `**` binds more tightly than `>>`.
 
-Every wire is consumed exactly once. `copy` and `drop` are explicit and forbidden on `Permit` and `File`. Returning wires in a different order implements a boundary permutation. Calls to defined functions are inlined; forward references are allowed, recursion is rejected.
+Every wire is consumed exactly once. `copy` and `drop` are explicit and forbidden on `Permit`, `File`, `Rights` and `Authority`. Returning wires in a different order implements a boundary permutation. Calls to defined functions are inlined; forward references are allowed, recursion is rejected.
 
 ```ocaml
 def report(p: Permit, path: Path) -> (Permit, Text) {
@@ -95,11 +95,11 @@ The store is private to a machine; it is not a real concurrent shared heap acros
 | `copy` | A -> A, A | Unrestricted types only |
 | `drop` | A -> () | Unrestricted types only |
 
-All types except `Permit` and `File` are unrestricted. `Cell` and `Outcome` values are immutable. Failures are `missing`, `exists`, `exhausted`; allocation checks existence before capacity. All arguments are existing wire names. Literals are bound first with `let x = 42;`, `let x = "text";` or `let x = true;`. `return ();` denotes zero outputs. Comments use `#` or `//`.
+All types except `Permit`, `File`, `Rights` and `Authority` are unrestricted. `Cell` and `Outcome` values are immutable. Legacy cell failures are `missing`, `exists`, `exhausted`; allocation checks existence before capacity. All arguments are existing wire names. Literals are bound first with `let x = 42;`, `let x = "text";` or `let x = true;`. `return ();` denotes zero outputs. Comments use `#` or `//`.
 
 ### Host boundary
 
-`--args` is a JSON array in domain order. Integers, strings and booleans map directly to their types. `Permit` requires `{"permit":"unique-token"}`; `Path` requires a string naming an entry in `--vfs`, a JSON file mapping names to immutable contents. A `Cell` takes a cell-name string. An `Outcome` takes `{"ok":true,"value":42}` or `{"ok":false,"error":"missing"}`. The CLI refuses to mint `File` values. These are simulator interfaces, not security boundaries.
+`--args` is a JSON array in domain order. Integers, strings and booleans map directly to their types. `Permit` requires `{"permit":"unique-token"}`; `Path` requires a string naming an entry in `--vfs`, a JSON file mapping names to immutable contents. A `Cell` takes a cell-name string. An `Outcome` takes `{"ok":true,"value":42}` or `{"ok":false,"error":"missing"}`. The CLI refuses to mint `File`, `Rights` or `Authority` values. These are simulator interfaces, not security boundaries.
 
 ## 3. Interference and scheduling
 
@@ -116,7 +116,7 @@ The last command is intentionally rejected. In a function body and in `>>`, conf
 
 ## 4. Rewriting and reversible debugging
 
-Ordinary `rewrite` / `--optimize` preserves the final value semantics of the pure fragment but **can delete debugger checkpoints**. The optimizer conservatively leaves any explicitly ordered or shared-effect diagram unchanged.
+Ordinary `rewrite` / `--optimize` preserves the final value semantics of the pure fragment but **can delete debugger checkpoints**. The optimizer conservatively leaves any explicitly ordered, shared-effect or permission-primitive diagram unchanged.
 
 ```sh
 python3 catlang.py rewrite examples/demo.cat cleanup
@@ -319,3 +319,85 @@ claimed. Runtime resource use, time and host exceptions are not fully modeled.
 The long-term roadmap is not finished; no experimental kernel, native
 compiler, complete permission calculus, general effect-polymorphic closures,
 proof-assistant formalization or production runtime is present.
+
+
+## Protected permissions (v0.4)
+
+The protected store has its own capacity and namespace. A live `Rights`
+bundle contains exact fractions indexed by name and generation. Positive
+shares permit reads, a full share permits writes, and separate `Authority`
+permits revocation. Release requires both the full share and matching
+revocation authority. All live rights and authorities are accounted for at
+the machine boundary and every transition. Knowing a protected name does not
+supply a permission.
+
+| Primitive | Input -> output |
+| --- | --- |
+| `cap_empty` | () -> Rights |
+| `auth_empty` | () -> Authority |
+| `cap_alloc` | Text, Int -> Rights, Authority, Outcome |
+| `cap_split` | Rights -> Rights, Rights |
+| `cap_split_ratio` | Rights, Int, Int -> Rights, Rights, Outcome |
+| `cap_join` | Rights, Rights -> Rights |
+| `cap_partition` | Rights, Text -> Rights, Rights |
+| `auth_partition` | Authority, Text -> Authority, Authority |
+| `auth_join` | Authority, Authority -> Authority |
+| `cap_read` | Rights, Text -> Rights, Outcome |
+| `cap_write` | Rights, Text, Int -> Rights, Outcome |
+| `cap_revoke` | Authority, Text -> Authority, Rights, Outcome |
+| `cap_release` | Rights, Authority, Text -> Rights, Authority, Outcome |
+| `cap_retire` | Rights -> Rights |
+
+Splitting returns two fractions of every share in the input. The ratio form
+requires `0 < numerator < denominator`. Joining recombines bundles;
+partitioning separates all entries of a particular name. Revocation issues
+a new full right at a fresh generation and invalidates older rights. Retirement
+removes only stale shares. Allocation failure returns empty bundles; denied
+access preserves existing permissions. Empty bundles remain linear values.
+A protected resource operation can return `denied`, `stale`, `invalid_name`,
+`invalid_ratio`, `exists`, or `exhausted` according to the operation.
+
+```sh
+python3 catlang.py run examples/permissions.cat revoke --args '[12]' \
+  --world '{"cells":{},"capacity":0,"vault_capacity":1}' --schedule reverse
+```
+
+The result contains empty rights and authority after release, a stale-read
+failure, and one free protected slot. The tombstone at generation 2 is kept
+so that a future allocation cannot accidentally authorize an old right.
+Undo and replay restore these logical states, including the generation.
+
+`Plan<A,B>` is a first-class value describing a checked graph, not a live
+execution. In `.df`, `as_plan` converts a pure morphism to a plan,
+`compose_plan` composes plans with matching boundaries, `tensor_plan` checks
+independence, and `plan_effects` returns a JSON footprint summary. A plan is
+not a `Hom<A,B>` and cannot be passed to `run`.
+
+```sh
+python3 catlang.py fun-check examples/permission_plan.df \
+  --plan examples/permissions.cat write_left --plan examples/permissions.cat write_right
+python3 catlang.py plan-export examples/roundtrip_plan.df \
+  --import examples/demo.cat bump --plan examples/permissions.cat roundtrip > graph.json
+python3 catlang.py graph-run graph.json --args '[8]' \
+  --world '{"cells":{},"capacity":0,"vault_capacity":1}'
+```
+
+The graph-run example allocates and releases a protected resource with
+value 9. For host-provided live permissions, use the Python API:
+
+```python
+from core import Machine, identity
+from effects import Fragment
+from permissions import Rights, Authority
+from syntax import compile_source
+
+world = Fragment.world(vault_capacity=1, vault=(("left", 1, 0),))
+d = compile_source(open('examples/permissions.cat').read())['write_left']
+d = d.tensor(identity(('Authority',)))
+m = Machine(d, (Rights.full('left', 1), 42, Authority((('left', 1),))), world)
+print(m.run(), m.world)
+```
+
+This is a trusted host interface, not a secure capability serialization
+format. The complete ledger for the input world must be present even if some
+rights are passed through unchanged. See [V04_SEMANTICS.md](V04_SEMANTICS.md).

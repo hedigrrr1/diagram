@@ -1,0 +1,14 @@
+{
+  "source": {
+    "objects": ["X"],
+    "generators": {"p": ["X", "X"]},
+    "equations": [{"left": {"source": "X", "arrows": ["p", "p"]}, "right": {"source": "X", "arrows": ["p"]}}]
+  },
+  "target": {
+    "objects": ["A", "B"],
+    "generators": {"i": ["A", "B"], "r": ["B", "A"]},
+    "equations": [{"left": {"source": "A", "arrows": ["i", "r"]}, "right": {"source": "A", "arrows": []}}]
+  },
+  "objects": {"X": "B"},
+  "arrows": {"p": {"source": "B", "arrows": ["r", "i"]}}
+}

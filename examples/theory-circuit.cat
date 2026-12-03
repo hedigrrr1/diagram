@@ -1,0 +1,10 @@
+def negate(b: Bool) -> Bool {
+    let v = not(b);
+    return v;
+}
+
+def negate_int(x: Int) -> Int {
+    let k = -1;
+    let y = mul(x,k);
+    return y;
+}

@@ -1,0 +1,8 @@
+{
+  "objects": ["A", "B"],
+  "generators": {"i": ["A", "B"], "r": ["B", "A"]},
+  "equations": [{"left": {"source": "A", "arrows": ["i", "r"]}, "right": {"source": "A", "arrows": []}}],
+  "sizes": {"A": 2, "B": 3},
+  "tables": {"i": [0, 1], "r": [0, 1, 0]},
+  "path": {"source": "B", "arrows": ["r", "i"]}
+}

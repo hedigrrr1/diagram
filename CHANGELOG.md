@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.7.0
+
+- Added immutable typed category presentations, contextual path proofs, bounded proof search and a separate replay checker.
+- Added checked maps between presentations, composition by proof transport, opposite and coproduct presentations, and extensions.
+- Added finite-model restriction, natural transformation composition, pointwise products and pairing.
+- Added checked pure diagram interpretations with structural, polynomial and Boolean law verification, and compilation of proved equations.
+- Added CLI commands, two executable interpretations of one presentation, mathematical documentation and regression tests.
+
+## 0.6.0
+
+- Added checked user-defined equations by integer polynomial normalization and exhaustive Boolean input evaluation.
+- Added typed convex graph-pattern matching, graph replacement and bounded cost-directed extraction from reachable equivalent graphs.
+- Added a self-contained rewrite certificate format and a replay checker independent of the optimization search.
+- Added history-transparent scalar memoization retaining logical event records, including in shared and protected state contexts.
+- Added CLI commands, documentation, an example rule set and adversarial regression tests.
+
+## 0.5.0
+
+- Added finite structured task programs, typed bounded FIFO channels, explicit child completion statuses, futures with mandatory joins and cooperative cancellation checkpoints.
+- Integrated task registers, queues and uncollected results with the existing linear resource ledger.
+- Added task-level dependence records, transactional selective rollback by replay, local interchange checks and bounded schedule enumeration with terminal witnesses.
+- Added serial lowering of existing typed diagrams to tasks, a JSON task frontend and regression tests.
+
+## 0.4.0
+
+- Added a separate protected store, exact fractional rights, linear revocation authority and generation-indexed resource identities.
+- Added allocation, split/join, named partition, permission-checked reads and writes, release, revocation and stale-right retirement with explicit failure values.
+- Extended resource accounting, footprint checking, scheduling and causal rollback to protected resources. Corrected directional wildcard coverage in effect certificates.
+- Added first-class resource-aware `Plan<A,B>` values, polymorphic plan composition, effect inspection and graph export. Live capabilities remain outside the unrestricted functional frontend.
+- Added a written specification and regression tests for permission conservation, exhaustion, stale generations, scheduling, rollback and the plan boundary.
+
 ## 0.3.0
 
 - Added a pure functional frontend with rank-1 type inference, closures, recursion, pattern matching and parametric algebraic data types.

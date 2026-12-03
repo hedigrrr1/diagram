@@ -1,0 +1,74 @@
+{
+  "root": "main",
+  "channels": [],
+  "tasks": [
+    {
+      "name": "main",
+      "inputs": [
+        [
+          "p",
+          "Permit"
+        ]
+      ],
+      "outputs": [
+        "Text",
+        "Permit"
+      ],
+      "body": [
+        {
+          "child": "worker",
+          "args": [
+            "p"
+          ],
+          "future": "f",
+          "kind": "spawn"
+        },
+        {
+          "future": "f",
+          "kind": "cancel"
+        },
+        {
+          "future": "f",
+          "bind": [
+            "status",
+            "permit"
+          ],
+          "kind": "await"
+        },
+        {
+          "args": [
+            "status",
+            "permit"
+          ],
+          "kind": "finish"
+        }
+      ]
+    },
+    {
+      "name": "worker",
+      "inputs": [
+        [
+          "p",
+          "Permit"
+        ]
+      ],
+      "outputs": [
+        "Permit"
+      ],
+      "body": [
+        {
+          "args": [
+            "p"
+          ],
+          "kind": "checkpoint"
+        },
+        {
+          "args": [
+            "p"
+          ],
+          "kind": "finish"
+        }
+      ]
+    }
+  ]
+}

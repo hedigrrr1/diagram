@@ -1,0 +1,60 @@
+{
+  "objects": [
+    "Bit"
+  ],
+  "generators": {
+    "flip": [
+      "Bit",
+      "Bit"
+    ]
+  },
+  "equations": [
+    {
+      "left": {
+        "source": "Bit",
+        "arrows": [
+          "flip",
+          "flip"
+        ]
+      },
+      "right": {
+        "source": "Bit",
+        "arrows": []
+      }
+    }
+  ],
+  "object_types": {
+    "Bit": [
+      "Int"
+    ]
+  },
+  "diagram_generators": {
+    "flip": "negate_int"
+  },
+  "methods": [
+    "polynomial"
+  ],
+  "path": {
+    "source": "Bit",
+    "arrows": [
+      "flip",
+      "flip",
+      "flip"
+    ]
+  },
+  "query": {
+    "left": {
+      "source": "Bit",
+      "arrows": [
+        "flip",
+        "flip",
+        "flip",
+        "flip"
+      ]
+    },
+    "right": {
+      "source": "Bit",
+      "arrows": []
+    }
+  }
+}

@@ -1,7 +1,7 @@
 """Pure HM frontend with first-class typed finite diagram values.
 
-This is deliberately separated from the effectful core. No linear resource or
-shared-world operation can cross this unrestricted, generalizing boundary.
+This is deliberately separated from effectful execution. Validated resource-aware
+code can cross the unrestricted boundary as a Plan; live resources cannot.
 General recursion is explicitly marked `rec`, fuel-bounded by the evaluator.
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from collections import namedtuple
 import re
 import json
-from core import Diagram, DiagramError, Machine, optimize
+from core import Diagram, DiagramError, Machine, optimize, TYPES
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,7 @@ INT=Ty('Int'); BOOL=Ty('Bool'); TEXT=Ty('Text'); UNIT=Ty('Unit')
 def arrow(a,b): return Ty('->',(a,b))
 def pair(a,b): return Ty('Pair',(a,b))
 def hom(a,b): return Ty('Hom',(a,b))
+def plan_type(a,b): return Ty('Plan',(a,b))
 def free(t): return {t.id} if isinstance(t,Var) else set().union(*(free(x) for x in t.args))
 
 
@@ -285,8 +286,54 @@ class Morphism:
     def optimize(self): return Morphism(optimize(self.graph),self.source,self.target)
 
 
+@dataclass(frozen=True)
+class Plan:
+    """Copyable *code*, not copyable permission or running computation.
+
+    The pure functional frontend can construct and inspect plans. Execution
+    requires a separate, explicitly supplied Machine world and linear inputs.
+    The latent footprint is derived from the validated graph, not user claims.
+    """
+    graph: Diagram
+    source: Ty
+    target: Ty
+
+    def __post_init__(self):
+        d = self.graph.validate()
+        def leaves(t):
+            if t == UNIT: return ()
+            if isinstance(t, Ty) and t.name == 'Pair' and len(t.args) == 2:
+                return leaves(t.args[0]) + leaves(t.args[1])
+            if isinstance(t, Ty) and t.name in TYPES and not t.args:
+                return (t.name,)
+            raise DiagramError('invalid plan boundary shape')
+        if leaves(self.source) != d.domain or leaves(self.target) != d.codomain:
+            raise DiagramError('plan shape does not match diagram boundary')
+
+    @staticmethod
+    def import_diagram(d):
+        return Plan(d, flat_shape(d.domain), flat_shape(d.codomain))
+
+    def then(self, other):
+        if self.target != other.source: raise DiagramError('plan shape mismatch')
+        return Plan(self.graph.then(other.graph), self.source, other.target)
+
+    def tensor(self, other):
+        return Plan(self.graph.tensor(other.graph), pair(self.source, other.source), pair(self.target, other.target))
+
+    def effects(self):
+        fs = tuple(self.graph.effects().values())
+        return {'reads': sorted(set().union(*(f.reads for f in fs)), key=repr),
+                'writes': sorted(set().union(*(f.writes for f in fs)), key=repr),
+                'domain': self.graph.domain, 'codomain': self.graph.codomain}
+
+    def machine(self, inputs, world):
+        """Trusted host boundary. No equivalent unrestricted source builtin."""
+        return Machine(self.graph, inputs, world)
+
+
 def setup(decls,diagrams):
-    inf=Infer(); env={}; vals={}; ctors={}; arities={'Int':0,'Bool':0,'Text':0,'Unit':0,'Pair':2,'Hom':2}
+    inf=Infer(); env={}; vals={}; ctors={}; arities={**{t:0 for t in TYPES},'Unit':0,'Pair':2,'Hom':2,'Plan':2}
     def mono(name,t,v): env[name]=Scheme(frozenset(),t); vals[name]=v
     def poly(name,t,v): env[name]=Scheme(frozenset(free(t)),t); vals[name]=v
     def arrows(*ts):
@@ -301,11 +348,17 @@ def setup(decls,diagrams):
     poly('compose',arrows(hom(a,b),hom(b,c),hom(a,c)),Builtin(lambda f,g:f.then(g),2))
     poly('tensor',arrows(hom(a,b),hom(c,d),hom(pair(a,c),pair(b,d))),Builtin(lambda f,g:f.tensor(g),2))
     poly('optimize',arrow(hom(a,b),hom(a,b)),Builtin(lambda f:f.optimize(),1))
+    poly('as_plan',arrow(hom(a,b),plan_type(a,b)),Builtin(lambda f:Plan(f.graph,f.source,f.target),1))
+    poly('compose_plan',arrows(plan_type(a,b),plan_type(b,c),plan_type(a,c)),Builtin(lambda f,g:f.then(g),2))
+    poly('tensor_plan',arrows(plan_type(a,b),plan_type(c,d),plan_type(pair(a,c),pair(b,d))),Builtin(lambda f,g:f.tensor(g),2))
+    poly('plan_effects',arrow(plan_type(a,b),TEXT),Builtin(lambda f:json.dumps(f.effects(),sort_keys=True),1))
     mono('upper',arrow(TEXT,TEXT),Builtin(str.upper,1))
     for n,m in diagrams.items():
         if n in env: raise DiagramError(f'duplicate imported name {n}')
-        if not isinstance(m,Morphism): m=Morphism.import_diagram(m)
-        mono(n,hom(m.source,m.target),m)
+        if isinstance(m,Plan): mono(n,plan_type(m.source,m.target),m)
+        else:
+            if not isinstance(m,Morphism): m=Morphism.import_diagram(m)
+            mono(n,hom(m.source,m.target),m)
     for n,ps,cs in decls:
         if n in arities or not n[0].isupper() or len(set(ps))!=len(ps): raise DiagramError(f'invalid type declaration {n}')
         arities[n]=len(ps)
@@ -389,6 +442,7 @@ def execute(source,diagrams=None,fuel=100000):
 
 def encode(x):
     if isinstance(x,Data): return {'constructor':x.name,'fields':[encode(v) for v in x.fields]}
+    if isinstance(x,Plan): return {'plan':x.graph.name,'type':pretty(plan_type(x.source,x.target)),'effects':x.effects(),'graph':x.graph.serialize()}
     if isinstance(x,Morphism): return {'morphism':x.graph.name,'type':pretty(hom(x.source,x.target)),'graph':x.graph.serialize()}
     if isinstance(x,(Closure,Builtin)): return '<function>'
     if isinstance(x,tuple): return [encode(v) for v in x]

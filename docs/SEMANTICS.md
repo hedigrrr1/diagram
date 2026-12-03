@@ -1,5 +1,7 @@
 # Finite resource semantics and causal history
 
+This chapter specifies the original v0.2 shared-cell fragment. The additional protected store, permission rules and updated footprint coverage in v0.4 are specified in [V04_SEMANTICS.md](V04_SEMANTICS.md).
+
 ## 1. State model
 
 Let $K$ be a set of cell names (strings), and let

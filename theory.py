@@ -14,6 +14,10 @@ from core import DiagramError
 class Path:
     source: str
     arrows: tuple[str,...]=()
+    def __post_init__(self):
+        if type(self.source) is not str or not self.source or not isinstance(self.arrows,(tuple,list)) or any(type(a) is not str or not a for a in self.arrows):
+            raise DiagramError('invalid path')
+        object.__setattr__(self,'arrows',tuple(self.arrows))
     def then(self,g,theory):
         if theory.target(self)!=g.source: raise DiagramError('path composition mismatch')
         return Path(self.source,self.arrows+g.arrows)
@@ -23,14 +27,24 @@ class Equation:
     left: Path
     right: Path
 
+@dataclass(frozen=True, init=False, eq=False)
 class Theory:
+    objects: frozenset[str]
+    generators: object
+    equations: tuple[Equation,...]
+
     def __init__(self,objects,generators,equations=()):
-        self.objects=frozenset(objects); self.generators=MappingProxyType({n:tuple(ab) for n,ab in generators.items()}); self.equations=tuple(equations)
-        if not all(type(o) is str and o for o in self.objects): raise DiagramError('invalid object')
-        if any(type(n) is not str or len(ab)!=2 or any(a not in self.objects for a in ab) for n,ab in self.generators.items()): raise DiagramError('invalid generator')
+        names=tuple(objects)
+        if not all(type(o) is str and o for o in names) or len(set(names))!=len(names): raise DiagramError('invalid or duplicate object')
+        if not hasattr(generators,'items'): raise DiagramError('invalid generator table')
+        if any(type(n) is not str or not n or not isinstance(ab,(tuple,list)) or len(ab)!=2 or any(type(a) is not str or a not in names for a in ab) for n,ab in generators.items()): raise DiagramError('invalid generator')
+        object.__setattr__(self,'objects',frozenset(names))
+        object.__setattr__(self,'generators',MappingProxyType({n:tuple(ab) for n,ab in generators.items()}))
+        object.__setattr__(self,'equations',tuple(equations))
         for e in self.equations:
-            if e.left.source!=e.right.source or self.target(e.left)!=self.target(e.right): raise DiagramError('equation must be parallel paths')
+            if not isinstance(e,Equation) or not isinstance(e.left,Path) or not isinstance(e.right,Path) or e.left.source!=e.right.source or self.target(e.left)!=self.target(e.right): raise DiagramError('equation must be parallel paths')
     def target(self,p):
+        if not isinstance(p,Path): raise DiagramError('expected a typed path')
         a=p.source
         if a not in self.objects: raise DiagramError(f'unknown object {a}')
         for n in p.arrows:
@@ -61,9 +75,16 @@ class Theory:
             return None
         return search(0),count
 
+@dataclass(frozen=True, init=False, eq=False)
 class Model:
+    theory: Theory
+    sizes: object
+    tables: object
+
     def __init__(self,theory,sizes,tables,validate_equations=True):
-        self.theory=theory; self.sizes=MappingProxyType(dict(sizes)); self.tables=MappingProxyType({n:tuple(v) for n,v in tables.items()})
+        object.__setattr__(self,'theory',theory)
+        object.__setattr__(self,'sizes',MappingProxyType(dict(sizes)))
+        object.__setattr__(self,'tables',MappingProxyType({n:tuple(v) for n,v in tables.items()}))
         if set(self.sizes)!=theory.objects or any(type(x) is not int or x<0 for x in self.sizes.values()) or set(self.tables)!=set(theory.generators): raise DiagramError('model signature mismatch')
         for n,(a,b) in theory.generators.items():
             if len(self.tables[n])!=self.sizes[a] or any(type(x) is not int or not 0<=x<self.sizes[b] for x in self.tables[n]): raise DiagramError(f'invalid interpretation of {n}')

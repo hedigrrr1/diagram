@@ -1,0 +1,44 @@
+# The two sides of a rule are ordinary, typed diagrams.
+def expanded(x: Int, y: Int, z: Int) -> Int {
+    let (a,b) = copy(x);
+    let c = mul(a,y);
+    let d = mul(b,z);
+    let e = add(c,d);
+    return e;
+}
+
+def factored(x: Int, y: Int, z: Int) -> Int {
+    let a = add(y,z);
+    let b = mul(x,a);
+    return b;
+}
+
+def sum_twice(x: Int) -> Int {
+    let (a,b) = copy(x);
+    let c = add(a,b);
+    return c;
+}
+
+def twice_value(x: Int) -> Int {
+    let a = double(x);
+    return a;
+}
+
+def double_not(x: Bool) -> Bool {
+    let a = not(x);
+    let b = not(a);
+    return b;
+}
+
+def unchanged(x: Bool) -> Bool {
+    return x;
+}
+
+def repeated(x: Int) -> (Int,Int) {
+    let (a,b) = copy(x);
+    let c = inc(a);
+    let d = inc(b);
+    return c,d;
+}
+
+diagram pipeline = (expanded >> sum_twice) ** double_not;

@@ -1,0 +1,3 @@
+// Compose a pure computation with an effectful plan, without executing it.
+let prepare f g = compose_plan(as_plan(f),g) in
+prepare(bump,roundtrip)

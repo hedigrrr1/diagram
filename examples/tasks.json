@@ -1,0 +1,179 @@
+{
+  "root": "main",
+  "channels": [
+    {
+      "name": "rights",
+      "sender": "main",
+      "receiver": "worker",
+      "payload": [
+        "Rights"
+      ],
+      "capacity": 1
+    }
+  ],
+  "tasks": [
+    {
+      "name": "main",
+      "inputs": [
+        [
+          "name",
+          "Text"
+        ],
+        [
+          "value",
+          "Int"
+        ]
+      ],
+      "outputs": [
+        "Text",
+        "Outcome",
+        "Rights",
+        "Authority"
+      ],
+      "body": [
+        {
+          "op": "copy",
+          "args": [
+            "name"
+          ],
+          "bind": [
+            "name1",
+            "name2"
+          ],
+          "kind": "op"
+        },
+        {
+          "op": "cap_alloc",
+          "args": [
+            "name1",
+            "value"
+          ],
+          "bind": [
+            "r",
+            "a",
+            "allocated"
+          ],
+          "kind": "op"
+        },
+        {
+          "op": "drop",
+          "args": [
+            "allocated"
+          ],
+          "bind": [],
+          "kind": "op"
+        },
+        {
+          "child": "worker",
+          "args": [
+            "name2"
+          ],
+          "future": "f",
+          "kind": "spawn"
+        },
+        {
+          "channel": "rights",
+          "args": [
+            "r"
+          ],
+          "kind": "send"
+        },
+        {
+          "future": "f",
+          "bind": [
+            "status",
+            "r2",
+            "name3",
+            "read"
+          ],
+          "kind": "await"
+        },
+        {
+          "op": "drop",
+          "args": [
+            "read"
+          ],
+          "bind": [],
+          "kind": "op"
+        },
+        {
+          "op": "cap_release",
+          "args": [
+            "r2",
+            "a",
+            "name3"
+          ],
+          "bind": [
+            "empty",
+            "auth",
+            "released"
+          ],
+          "kind": "op"
+        },
+        {
+          "args": [
+            "status",
+            "released",
+            "empty",
+            "auth"
+          ],
+          "kind": "finish"
+        }
+      ]
+    },
+    {
+      "name": "worker",
+      "inputs": [
+        [
+          "name",
+          "Text"
+        ]
+      ],
+      "outputs": [
+        "Rights",
+        "Text",
+        "Outcome"
+      ],
+      "body": [
+        {
+          "op": "copy",
+          "args": [
+            "name"
+          ],
+          "bind": [
+            "n1",
+            "n2"
+          ],
+          "kind": "op"
+        },
+        {
+          "channel": "rights",
+          "bind": [
+            "rights"
+          ],
+          "kind": "receive"
+        },
+        {
+          "op": "cap_read",
+          "args": [
+            "rights",
+            "n1"
+          ],
+          "bind": [
+            "rights2",
+            "value"
+          ],
+          "kind": "op"
+        },
+        {
+          "args": [
+            "rights2",
+            "n2",
+            "value"
+          ],
+          "kind": "finish"
+        }
+      ]
+    }
+  ]
+}

@@ -7,14 +7,15 @@ Certificates preserve value semantics, not debugger checkpoints or costs.
 """
 from __future__ import annotations
 from core import Builder, DiagramError, INVERSES, PRIMITIVES, eval_node, value_type
-from effects import EFFECT_OPS
+from core import WORLD_OPS
+from permissions import SIGNATURES
 
 FOLD=frozenset({'inc','dec','double','add','mul','eq','not','upper','reverse','concat','length','to_text'})
 
 
 def apply_rule(d,rule,ids):
     d.validate()
-    if d.orders or any(n.op in EFFECT_OPS for n in d.nodes): raise DiagramError('certificate rules require an unordered effect-free graph')
+    if d.orders or any(n.op in WORLD_OPS or n.op in SIGNATURES for n in d.nodes): raise DiagramError('certificate rules require an unordered effect-free graph')
     nodes={n.id:n for n in d.nodes}
     if len(set(ids))!=len(ids) or any(type(i) is not int or i not in nodes for i in ids): raise DiagramError('invalid rewrite target')
     ns=[nodes[i] for i in ids]; aliases={}; folded={}; skip=set(ids)
@@ -46,7 +47,7 @@ def apply_rule(d,rule,ids):
 
 def prove_optimize(d):
     initial=d.digest(); current=d; steps=[]
-    if not d.orders and not any(n.op in EFFECT_OPS for n in d.nodes):
+    if not d.orders and not any(n.op in WORLD_OPS or n.op in SIGNATURES for n in d.nodes):
         while True:
             producers={p.wire:n for n in current.nodes for p in n.outputs}; step=None
             for n in current.nodes:

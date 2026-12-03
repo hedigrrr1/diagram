@@ -9,6 +9,7 @@ import sys
 from core import DiagramError, Permit, Path, File, Machine, optimize
 from syntax import compile_source
 from effects import Cell, Outcome, Fragment
+from permissions import Rights, Authority
 
 
 def load_inputs(d, raw, vfs):
@@ -32,6 +33,8 @@ def load_inputs(d, raw, vfs):
             if not isinstance(value, dict): raise DiagramError('Outcome input must be a JSON object')
             try: result.append(Outcome(**value))
             except TypeError as e: raise DiagramError('invalid Outcome input') from e
+        elif t in ('Rights', 'Authority'):
+            raise DiagramError('CLI cannot import protected capabilities; allocate them in the program')
         elif t == 'File':
             raise DiagramError('CLI cannot mint a File; obtain it by opening a Permit')
         else:
@@ -40,6 +43,11 @@ def load_inputs(d, raw, vfs):
 
 
 def encode(v):
+    if isinstance(v, Rights):
+        return {'type':'Rights','shares':[{'name':s.name,'generation':s.generation,
+                 'numerator':s.amount.numerator,'denominator':s.amount.denominator} for s in v.shares]}
+    if isinstance(v, Authority):
+        return {'type':'Authority','keys':v.keys}
     if isinstance(v, (Permit, Path, File, Cell, Outcome)):
         return {'type': type(v).__name__, **asdict(v)}
     raise TypeError(f'not JSON serializable: {v!r}')
@@ -49,8 +57,24 @@ def show(value):
     print(json.dumps(value, indent=2, default=encode, ensure_ascii=True))
 
 
+def world_data(world):
+    result = {'cells': dict(world.cells), 'free': world.free, 'capacity': world.capacity}
+    if world.vault or world.vault_capacity:
+        result.update({'vault': {n:{'generation':g,'value':v,'active':v is not None} for n,g,v in world.vault},
+                       'vault_free':world.vault_free,'vault_capacity':world.vault_capacity})
+    return result
+
+
 def world_json(m):
-    return {'cells': dict(m.world.cells), 'free': m.world.free, 'capacity': m.world.capacity}
+    return world_data(m.world)
+
+
+def load_world(raw):
+    w = json.loads(raw)
+    if not isinstance(w, dict) or not {'cells','capacity'} <= set(w) or set(w)-{'cells','capacity','vault_capacity'}:
+        raise DiagramError('--world requires cells and capacity; vault_capacity is optional')
+    # No active capabilities can be supplied as JSON host credentials.
+    return Fragment.world(w['cells'],w['capacity'],w.get('vault_capacity',0))
 
 
 def snapshot(m):
@@ -61,7 +85,7 @@ def snapshot(m):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
-    p.add_argument('--version', action='version', version='diagram-language 0.3.0')
+    p.add_argument('--version', action='version', version='diagram-language 0.6.0')
     subs = p.add_subparsers(dest='command', required=True)
     for cmd in ('list', 'check', 'inspect', 'cost', 'dot', 'deps', 'effects', 'symbolic', 'rewrite', 'run', 'debug'):
         a = subs.add_parser(cmd)
@@ -82,10 +106,11 @@ def main(argv=None):
             a.add_argument('--undo', type=int, required=True, help='node ID to undo after execution')
             a.add_argument('--cascade', action='store_true', help='undo dependent nodes as well')
             a.add_argument('--rerun', action='store_true', help='re-execute after undo')
-    for cmd in ('fun','fun-check','lower'):
+    for cmd in ('fun','fun-check','lower','plan-export'):
         a=subs.add_parser(cmd,help='pure functional frontend')
         a.add_argument('source',help='functional expression file (.df)')
         a.add_argument('--import',dest='imports',action='append',nargs=2,default=[],metavar=('FILE','NAME'),help='import a named pure diagram')
+        a.add_argument('--plan',dest='plans',action='append',nargs=2,default=[],metavar=('FILE','NAME'),help='import resource-aware diagram code, not a running resource')
         a.add_argument('--fuel',type=int,default=100000)
     for cmd in ('export','certify','verify','vm','plan','cert-run'):
         a=subs.add_parser(cmd)
@@ -94,36 +119,145 @@ def main(argv=None):
         if cmd in ('vm','cert-run'): a.add_argument('--args',default='[]')
         if cmd=='plan': a.add_argument('--workers',type=int,default=4)
         if cmd=='cert-run': a.add_argument('--backend',choices=['serial','process'],default='serial')
+    a=subs.add_parser('rewrite-search',help='bounded search using independently checked user rules')
+    a.add_argument('source'); a.add_argument('name'); a.add_argument('rules')
+    a.add_argument('--rule-source',help='optional separate .cat file containing rule diagrams')
+    a.add_argument('--states',type=int,default=200); a.add_argument('--nodes',type=int,default=80); a.add_argument('--attempts',type=int,default=50000)
+    a.add_argument('--objective',choices=['work','span','nodes'],default='work'); a.add_argument('--bidirectional',action='store_true')
+    a=subs.add_parser('rewrite-verify',help='replay a self-contained graph rewrite certificate')
+    a.add_argument('source'); a.add_argument('name'); a.add_argument('certificate')
+    a=subs.add_parser('memo-run',help='execute with logical-history-preserving scalar memoization')
+    a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--vfs')
+    a.add_argument('--world',default='{"cells":{},"capacity":0}'); a.add_argument('--schedule',choices=['forward','reverse','random'],default='forward'); a.add_argument('--seed',type=int,default=0)
     a=subs.add_parser('graph-check'); a.add_argument('source')
     a=subs.add_parser('graph-run'); a.add_argument('source'); a.add_argument('--args',default='[]'); a.add_argument('--world',default='{"cells":{},"capacity":0}'); a.add_argument('--vfs')
     a=subs.add_parser('countermodel'); a.add_argument('source'); a.add_argument('--limit',type=int,default=100000)
+    a=subs.add_parser('theory-prove',help='search for an equality proof in a category presentation')
+    a.add_argument('source'); a.add_argument('--states',type=int,default=1000); a.add_argument('--length',type=int,default=16); a.add_argument('--attempts',type=int,default=50000)
+    a=subs.add_parser('theory-verify',help='check a path equality certificate against its presentation')
+    a.add_argument('source'); a.add_argument('certificate')
+    a=subs.add_parser('theory-map',help='infer sufficient proofs for a typed map between presentations')
+    a.add_argument('source'); a.add_argument('--states',type=int,default=1000); a.add_argument('--length',type=int,default=16); a.add_argument('--attempts',type=int,default=50000)
+    a=subs.add_parser('theory-map-check',help='check a serialized theory map')
+    a.add_argument('source')
+    a=subs.add_parser('theory-map-compose',help='compose checked theory maps by transporting proofs')
+    a.add_argument('source'); a.add_argument('second')
+    a=subs.add_parser('theory-pullback',help='restrict a finite-set model along a checked theory map')
+    a.add_argument('source'); a.add_argument('model')
+    a=subs.add_parser('theory-eval',help='evaluate a path in a checked finite-set model')
+    a.add_argument('source'); a.add_argument('--input',type=int,required=True)
+    a=subs.add_parser('theory-compile',help='compile a path using a checked pure diagram model')
+    a.add_argument('source'); a.add_argument('diagrams'); a.add_argument('--args',help='execute the compiled path on a JSON array instead of exporting the graph'); a.add_argument('--certificate',help='compile both sides of a checked equality instead of a single path')
+    a=subs.add_parser('tasks',help='execute a structured typed task program (.json)')
+    a.add_argument('source'); a.add_argument('--args',default='[]'); a.add_argument('--vfs')
+    a.add_argument('--world',default='{"cells":{},"capacity":0}')
+    a.add_argument('--schedule',choices=['forward','reverse','random'],default='forward')
+    a.add_argument('--seed',type=int,default=0); a.add_argument('--max-steps',type=int)
+    a.add_argument('--undo',type=int); a.add_argument('--cascade',action='store_true'); a.add_argument('--rerun',action='store_true')
+    a.add_argument('--trace',action='store_true'); a.add_argument('--explore',type=int,help='enumerate schedules up to this prefix limit')
     args = p.parse_args(argv)
     try:
-        if args.command in ('fun','fun-check','lower'):
-            from functional import check,execute,pretty,encode as encode_fun
+        if args.command.startswith('theory-'):
+            from presentations import (read_theory, read_path, read_equation, search, verify,
+                TheoryMap, infer_map, DiagramModel, fingerprint)
+            spec=json.loads(DiskPath(args.source).read_text(encoding='utf-8'))
+            if not isinstance(spec,dict): raise DiagramError('theory command requires a JSON object')
+            try:
+                if args.command in ('theory-prove','theory-verify'):
+                    t=read_theory(spec); e=read_equation(spec['query'])
+                    if args.command=='theory-prove':
+                        cert,report=search(t,e,max_states=args.states,max_length=args.length,max_attempts=args.attempts)
+                        show({'certificate':cert,'search':report}); return 0
+                    data=json.loads(DiskPath(args.certificate).read_text(encoding='utf-8'))
+                    steps=verify(t,data.get('certificate',data) if isinstance(data,dict) else data,e)
+                    show({'verified':True,'steps':len(steps),'theory':fingerprint(t)}); return 0
+                if args.command=='theory-map':
+                    f,reports=infer_map(read_theory(spec['source']),read_theory(spec['target']),spec['objects'],
+                        {n:read_path(p) for n,p in spec['arrows'].items()},max_states=args.states,max_length=args.length,max_attempts=args.attempts)
+                    show({'map':None if f is None else f.data(),'search':reports}); return 0
+                if args.command in ('theory-map-check','theory-map-compose'):
+                    f=TheoryMap.read(spec.get('map',spec))
+                    if args.command=='theory-map-compose':
+                        data=json.loads(DiskPath(args.second).read_text(encoding='utf-8'))
+                        g=TheoryMap.read(data.get('map',data) if isinstance(data,dict) else data)
+                        show({'map':f.then(g).data()})
+                    else: show({'verified':True,'source':fingerprint(f.source),'target':fingerprint(f.target)})
+                    return 0
+                if args.command=='theory-pullback':
+                    f=TheoryMap.read(spec.get('map',spec)); data=json.loads(DiskPath(args.model).read_text(encoding='utf-8'))
+                    model=read_theory(data).model(data['sizes'],data['tables']); result=f.pullback(model)
+                    from presentations import theory_data
+                    show({**theory_data(result.theory),'sizes':dict(result.sizes),'tables':dict(result.tables)}); return 0
+                t=read_theory(spec)
+                if args.command=='theory-eval':
+                    model=t.model(spec['sizes'],spec['tables']); show({'result':model.evaluate(read_path(spec['path']),args.input)}); return 0
+                definitions=compile_source(DiskPath(args.diagrams).read_text(encoding='utf-8'))
+                model=DiagramModel(t,spec['object_types'],{n:definitions[name] for n,name in spec['diagram_generators'].items()},spec['methods'])
+                if args.certificate is not None:
+                    if args.args is not None: raise DiagramError('--certificate exports both graphs; do not combine it with --args')
+                    data=json.loads(DiskPath(args.certificate).read_text(encoding='utf-8'))
+                    lhs,rhs=model.compile_equal(data.get('certificate',data) if isinstance(data,dict) else data)
+                    show({'left':lhs.serialize(),'right':rhs.serialize(),'guarantee':'extensional equality in the checked pure model'}); return 0
+                graph=model.path(read_path(spec['path']))
+                if args.args is None: show(graph.serialize())
+                else: show({'result':Machine(graph,load_inputs(graph,args.args,{})).run()})
+                return 0
+            except (KeyError,TypeError,AttributeError) as err:
+                raise DiagramError(f'invalid theory command data: {err}') from err
+        if args.command=='tasks':
+            from tasks import from_json, Machine as TaskMachine, explore
+            program=from_json(json.loads(DiskPath(args.source).read_text(encoding='utf-8')))
+            root=next(t for t in program.tasks if t.name==program.root)
+            vfs=json.loads(DiskPath(args.vfs).read_text()) if args.vfs else {}
+            if not isinstance(vfs,dict) or not all(isinstance(x,str) and isinstance(y,str) for x,y in vfs.items()): raise DiagramError('VFS must map paths to strings')
+            inputs=load_inputs(root,args.args,vfs); world=load_world(args.world)
+            if args.explore is not None:
+                if args.undo is not None or args.rerun or args.cascade or args.max_steps is not None or args.trace:
+                    raise DiagramError('--explore cannot be combined with tracing, stepping or undo')
+                report=explore(program,inputs,world,args.explore)
+                report['outcomes']=[{'status':g['observation'][0],'result':g['observation'][1],
+                    'world':world_data(g['observation'][2]),
+                    'count':g['count'],'witness':g['witness']} for g in report['outcomes']]
+                show(report); return 0
+            m=TaskMachine(program,inputs,world)
+            m.run(args.schedule,args.seed,args.max_steps)
+            undone=() if args.undo is None else m.undo(args.undo,args.cascade)
+            if args.rerun: m.run(args.schedule,args.seed,args.max_steps)
+            result={**m.snapshot(),'world':world_json(m),'undone':undone,'result':m.result() if m.status()=='complete' else None}
+            if args.trace: result['trace']=[{'id':e.id,'task':e.task,'pc':e.pc,'kind':e.kind,'dependencies':sorted(e.dependencies)} for e in m.history]
+            show(result); return 0
+        if args.command in ('fun','fun-check','lower','plan-export'):
+            from functional import check,execute,pretty,encode as encode_fun,Plan
             ds={}
             for file,name in args.imports:
                 declarations=compile_source(DiskPath(file).read_text(encoding='utf-8'))
                 if name in ds or name not in declarations: raise DiagramError(f'invalid or duplicate import {name}')
                 ds[name]=declarations[name]
+            for file,name in args.plans:
+                declarations=compile_source(DiskPath(file).read_text(encoding='utf-8'))
+                if name in ds or name not in declarations: raise DiagramError(f'invalid or duplicate import {name}')
+                ds[name]=Plan.import_diagram(declarations[name])
             source=DiskPath(args.source).read_text(encoding='utf-8')
             if args.command=='lower':
                 from lower import lower
                 show(lower(source,ds,fuel=args.fuel).graph.serialize())
             elif args.command=='fun-check': print(pretty(check(source,ds)[0]))
             else:
-                t,v=execute(source,ds,args.fuel); show({'type':pretty(t),'value':encode_fun(v)})
+                t,v=execute(source,ds,args.fuel)
+                if args.command=='plan-export':
+                    if not isinstance(v,Plan): raise DiagramError('plan-export expects a Plan value')
+                    show(v.graph.serialize())
+                else: show({'type':pretty(t),'value':encode_fun(v)})
             return 0
         if args.command=='graph-check':
             from graph import deserialize
             d=deserialize(json.loads(DiskPath(args.source).read_text())); show({'name':d.name,'hash':d.digest(),'domain':d.domain,'codomain':d.codomain}); return 0
         if args.command=='graph-run':
             from graph import deserialize
-            d=deserialize(json.loads(DiskPath(args.source).read_text())); w=json.loads(args.world)
+            d=deserialize(json.loads(DiskPath(args.source).read_text())); w=load_world(args.world)
             vfs=json.loads(DiskPath(args.vfs).read_text()) if args.vfs else {}
-            if not isinstance(w,dict) or set(w)!={'cells','capacity'}: raise DiagramError('--world requires cells and capacity')
             if not isinstance(vfs,dict) or not all(isinstance(x,str) and isinstance(y,str) for x,y in vfs.items()): raise DiagramError('VFS must map paths to strings')
-            m=Machine(d,load_inputs(d,args.args,vfs),Fragment.world(w['cells'],w['capacity'])); show({'result':m.run(),'world':world_json(m)}); return 0
+            m=Machine(d,load_inputs(d,args.args,vfs),w); show({'result':m.run(),'world':world_json(m)}); return 0
         if args.command=='countermodel':
             from theory import from_json
             spec=json.loads(DiskPath(args.source).read_text()); t,e=from_json(spec)
@@ -141,7 +275,25 @@ def main(argv=None):
         if getattr(args, 'optimize', False) and getattr(args, 'preserve_history', False):
             raise DiagramError('--optimize deletes history; cannot combine with --preserve-history')
         if getattr(args, 'optimize', False): d = optimize(d)
-        if args.command=='export': show(d.serialize())
+        if args.command=='rewrite-search':
+            from rewriting import load_rules,search
+            definitions=compile_source(DiskPath(args.rule_source).read_text(encoding='utf-8')) if args.rule_source else ds
+            rules=load_rules(definitions,json.loads(DiskPath(args.rules).read_text(encoding='utf-8')))
+            out,cert,report=search(d,rules,max_states=args.states,max_nodes=args.nodes,max_attempts=args.attempts,objective=args.objective,bidirectional=args.bidirectional)
+            show({'before':d.cost(),'after':out.cost(),'search':report,'graph':out.serialize(),'certificate':cert})
+        elif args.command=='rewrite-verify':
+            from rewriting import verify
+            data=json.loads(DiskPath(args.certificate).read_text(encoding='utf-8'))
+            out=verify(d,data.get('certificate',data) if isinstance(data,dict) else data)
+            show({'verified':True,'target':out.digest(),'cost':out.cost()})
+        elif args.command=='memo-run':
+            from replay_cache import ReplayCache
+            vfs=json.loads(DiskPath(args.vfs).read_text(encoding='utf-8')) if args.vfs else {}
+            if not isinstance(vfs,dict) or not all(isinstance(x,str) and isinstance(y,str) for x,y in vfs.items()): raise DiagramError('VFS must map paths to strings')
+            m=Machine(d,load_inputs(d,args.args,vfs),load_world(args.world)); cache=ReplayCache(m)
+            result=cache.run(args.schedule,args.seed)
+            show({'result':result,'world':world_json(m),'logical_events':len(m.history),'cache_hits':cache.hits,'cache_misses':cache.misses})
+        elif args.command=='export': show(d.serialize())
         elif args.command=='certify':
             from certificates import prove_optimize
             _,cert=prove_optimize(d); show(cert)
@@ -174,10 +326,8 @@ def main(argv=None):
             vfs = json.loads(DiskPath(args.vfs).read_text(encoding='utf-8')) if args.vfs else {}
             if not isinstance(vfs, dict) or not all(isinstance(x, str) and isinstance(y, str) for x, y in vfs.items()):
                 raise DiagramError('VFS must be a JSON object mapping paths to strings')
-            world = json.loads(args.world)
-            if not isinstance(world, dict) or set(world) != {'cells', 'capacity'}:
-                raise DiagramError('--world requires cells and capacity')
-            m = Machine(d, load_inputs(d, args.args, vfs), Fragment.world(world['cells'], world['capacity']))
+            world = load_world(args.world)
+            m = Machine(d, load_inputs(d, args.args, vfs), world)
             m.run(args.schedule, args.seed, args.workers, args.preserve_history)
             if args.command == 'run': show({'result': m.result(), 'world': world_json(m), 'fused_pairs': m.fused_pairs})
             else:

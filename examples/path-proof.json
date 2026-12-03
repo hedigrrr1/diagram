@@ -1,0 +1,11 @@
+{
+  "objects": ["A", "B"],
+  "generators": {"i": ["A", "B"], "r": ["B", "A"]},
+  "equations": [
+    {"left": {"source": "A", "arrows": ["i", "r"]}, "right": {"source": "A", "arrows": []}}
+  ],
+  "query": {
+    "left": {"source": "B", "arrows": ["r", "i", "r", "i"]},
+    "right": {"source": "B", "arrows": ["r", "i"]}
+  }
+}

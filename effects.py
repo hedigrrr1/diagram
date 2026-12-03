@@ -31,6 +31,11 @@ class Outcome:
 # A None cell key in a static footprint denotes any cell, NOT an actual key.
 Location = tuple[str, str | None]
 POOL = ('pool', None)
+VAULT_POOL = ('vault_pool', None)
+
+
+def vault_location(name):
+    return ('vault', name)
 
 
 def cell_location(name):
@@ -55,8 +60,10 @@ class Footprint:
                 or any(aliases(a, b) for a in other.writes for b in self.locations))
 
     def covers(self, actual):
-        return all(any(aliases(a, b) for a in self.reads) for b in actual.reads) and all(
-            any(aliases(a, b) for a in self.writes) for b in actual.writes)
+        def includes(a, b):
+            return a[0] == b[0] and (a[1] is None or a[1] == b[1])
+        return all(any(includes(a, b) for a in self.reads) for b in actual.reads) and all(
+            any(includes(a, b) for a in self.writes) for b in actual.writes)
 
 
 EMPTY = Footprint()
@@ -81,6 +88,8 @@ def footprint(op, name=None):
 class Fragment:
     cells: tuple[tuple[str, int], ...] = ()
     free: int | None = None
+    vault: tuple[tuple[str, int, int | None], ...] = ()
+    vault_free: int | None = None
 
     def __post_init__(self):
         if type(self.cells) is not tuple or any(type(pair) is not tuple or len(pair) != 2 for pair in self.cells):
@@ -92,13 +101,29 @@ class Fragment:
         if self.free is not None and (type(self.free) is not int or self.free < 0):
             raise ValueError('pool must be a nonnegative integer or absent')
         object.__setattr__(self, 'cells', tuple(sorted(self.cells)))
+        if type(self.vault) is not tuple or any(type(e) is not tuple or len(e) != 3 or
+                type(e[0]) is not str or not e[0] or type(e[1]) is not int or e[1] < 1 or
+                (e[2] is not None and type(e[2]) is not int) for e in self.vault):
+            raise ValueError('invalid protected store entry')
+        if len({e[0] for e in self.vault}) != len(self.vault):
+            raise ValueError('duplicate protected resource names')
+        if self.vault_free is not None and (type(self.vault_free) is not int or self.vault_free < 0):
+            raise ValueError('invalid protected pool')
+        object.__setattr__(self, 'vault', tuple(sorted(self.vault)))
 
     @classmethod
-    def world(cls, cells=None, capacity=0):
+    def world(cls, cells=None, capacity=0, vault_capacity=0, vault=()):
         cells = {} if cells is None else cells
         if type(cells) is not dict or type(capacity) is not int or capacity < len(cells):
             raise ValueError('capacity must be an integer at least the number of cells')
-        return cls(tuple(cells.items()), capacity - len(cells))
+        if type(vault) is not tuple:
+            raise ValueError('vault entries must be a tuple')
+        # Validate entries before counting active allocations.
+        part = cls(vault=vault)
+        owned = sum(v is not None for _, _, v in part.vault)
+        if type(vault_capacity) is not int or vault_capacity < owned:
+            raise ValueError('protected capacity must cover active allocations')
+        return cls(tuple(cells.items()), capacity - len(cells), part.vault, vault_capacity - owned)
 
     @property
     def capacity(self):
@@ -106,22 +131,35 @@ class Fragment:
             raise ValueError('not a full world: missing pool coordinate')
         return len(self.cells) + self.free
 
+    @property
+    def vault_capacity(self):
+        if self.vault_free is None:
+            raise ValueError('missing protected pool coordinate')
+        return sum(v is not None for _, _, v in self.vault) + self.vault_free
+
     def join(self, other):
-        if dict(self.cells).keys() & dict(other.cells).keys() or self.free is not None and other.free is not None:
+        if (dict(self.cells).keys() & dict(other.cells).keys() or self.free is not None and other.free is not None
+                or {e[0] for e in self.vault} & {e[0] for e in other.vault}
+                or self.vault_free is not None and other.vault_free is not None):
             raise ValueError('resource fragments overlap')
-        return Fragment(self.cells + other.cells, self.free if self.free is not None else other.free)
+        return Fragment(self.cells + other.cells, self.free if self.free is not None else other.free,
+                        self.vault + other.vault, self.vault_free if self.vault_free is not None else other.vault_free)
 
     def project(self, locations):
-        if any(kind == 'cell' and name is None for kind, name in locations):
+        if any(kind in ('cell', 'vault') and name is None for kind, name in locations):
             raise ValueError('cannot project wildcard locations')
         return Fragment(tuple((k, v) for k, v in self.cells if cell_location(k) in locations),
-                        self.free if POOL in locations else None)
+                        self.free if POOL in locations else None,
+                        tuple(e for e in self.vault if vault_location(e[0]) in locations),
+                        self.vault_free if VAULT_POOL in locations else None)
 
     def replace(self, locations, part):
         if part.project(locations) != part:
             raise ValueError('replacement writes outside its region')
         rest = Fragment(tuple((k, v) for k, v in self.cells if cell_location(k) not in locations),
-                        None if POOL in locations else self.free)
+                        None if POOL in locations else self.free,
+                        tuple(e for e in self.vault if vault_location(e[0]) not in locations),
+                        None if VAULT_POOL in locations else self.vault_free)
         return rest.join(part)
 
 

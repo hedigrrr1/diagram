@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-The current implementation is a Python reference interpreter. It has two frontends: `.cat` for explicit diagrams and `.df` for pure functional expressions with type inference.
+The current implementation is a Python reference interpreter. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), and a data-only structured task format (`.json`).
 
 ## Getting started
 
@@ -46,7 +46,72 @@ The functional frontend supports polymorphic let bindings, closures, recursion, 
 let id x = x in (id(42), id(true))
 ```
 
-Pure diagrams can be imported as typed `Hom<A,B>` values and passed to functions. The `lower` command compiles a restricted straight-line functional fragment to the graph representation.
+Pure diagrams can be imported as typed `Hom<A,B>` values and passed to functions. Effectful diagrams can be imported as `Plan<A,B>` values, composed and exported without executing them or capturing live resources. The `lower` command compiles a restricted straight-line functional fragment to the graph representation.
+
+## Protected resources
+
+`Rights` and `Authority` are linear types. Protected resources use exact rational read permissions, exclusive writes and generation-indexed revocation. The protected store is separate from the original shared-cell store.
+
+```sh
+python3 catlang.py run examples/permissions.cat fractional \
+  --args '[12,34]' --world '{"cells":{},"capacity":0,"vault_capacity":1}' --schedule parallel
+```
+
+The example allocates a protected cell, splits its full right into two fractions, reads using both fractions, rejects a write using a half-right, then joins the rights and writes successfully. Allocation and permission failures are explicit `Outcome` values.
+
+```sh
+python3 catlang.py plan-export examples/roundtrip_plan.df \
+  --import examples/demo.cat bump --plan examples/permissions.cat roundtrip > graph.json
+python3 catlang.py graph-run graph.json --args '[8]' \
+  --world '{"cells":{},"capacity":0,"vault_capacity":1}'
+```
+
+This constructs a resource-aware plan in the functional frontend, then executes the exported graph in a separate reference machine.
+
+## Structured tasks
+
+The task interpreter supports typed bounded FIFO channels, child tasks, linear futures, explicit failures and cooperative cancellation. Resource values are moved between task registers, queues and results; the same ownership ledger covers all three.
+
+```sh
+python3 catlang.py tasks examples/tasks.json --args '["x",17]' \
+  --world '{"cells":{},"capacity":0,"vault_capacity":1}' --trace
+```
+
+The example allocates a protected cell, sends its rights to a worker, joins the worker and releases the cell. To enumerate the legal schedules for these inputs, add `--explore 1000` instead of `--trace`. Exploration reports its bound and a witness for each terminal outcome. Conflicting operations and cancellation races need not be schedule-independent.
+
+See [structured task semantics](docs/V05_SEMANTICS.md) for the transition rules and rollback contract, and the [task guide](docs/TASKS.md) for the source format and API.
+
+## Rewrite rules
+
+Rules are pairs of typed diagrams with a checked equation. The compiler supports polynomial normalization for integer arithmetic and exhaustive evaluation for finite Boolean inputs. It matches convex subgraphs, explores equivalent graphs within explicit limits, and emits certificates that can be replayed without running the optimizer.
+
+```sh
+python3 catlang.py rewrite-search examples/rewrite.cat pipeline \
+  examples/rewrite-rules.json > rewrite-proof.json
+python3 catlang.py rewrite-verify examples/rewrite.cat pipeline rewrite-proof.json
+```
+
+Graph rewriting preserves final values, not intermediate debugger events. A separate `memo-run` mode caches pure scalar evaluations while retaining the original event records and causal dependencies. See the [rewrite guide](docs/REWRITING.md) and [semantics](docs/V06_SEMANTICS.md).
+
+## Category presentations
+
+Theory files describe objects, generators and path equations. Equational proofs are sequences of typed replacements that can be checked separately from proof search. Maps between presentations carry proofs of the images of source equations and compose by transporting these proofs. Finite models support restriction, natural transformations and pointwise products.
+
+```sh
+python3 catlang.py theory-prove examples/path-proof.json > path-proof.json
+python3 catlang.py theory-verify examples/path-proof.json path-proof.json
+python3 catlang.py theory-map examples/theory-map.json > theory-map-proof.json
+python3 catlang.py theory-map-check theory-map-proof.json
+```
+
+A presentation can also be interpreted by pure executable diagrams. The interpreter checks each declared equation before compiling a path.
+
+```sh
+python3 catlang.py theory-compile examples/theory-circuit.json examples/theory-circuit.cat --args '[true]'
+python3 catlang.py theory-compile examples/theory-integer.json examples/theory-circuit.cat --args '[7]'
+```
+
+These examples interpret the same abstract involution as Boolean negation and integer negation, respectively. See the [theory guide](docs/THEORIES.md) and [semantics](docs/V07_SEMANTICS.md).
 
 ## Tools
 
@@ -77,11 +142,13 @@ Run `python3 catlang.py --help` for the complete command list. See the [language
 | --- | --- |
 | `syntax.py`, `functional.py`, `lower.py` | Parsing, typing, functional evaluation and lowering |
 | `core.py`, `graph.py` | Typed diagrams, graph equality and evaluation |
-| `effects.py` | Finite resource state, shared operations and footprints |
-| `certificates.py`, `scheduler.py` | Rewrite and scheduling certificates |
+| `effects.py`, `permissions.py` | Finite resource state, protected permissions and footprints |
+| `certificates.py`, `scheduler.py` | Built-in rewrite and scheduling certificates |
+| `rewriting.py`, `replay_cache.py` | Checked graph rules, bounded optimization and history-transparent evaluation |
 | `history.py` | Checkpoints and incremental re-execution |
+| `tasks.py` | Typed task programs, bounded channels, futures, causal replay and schedule exploration |
 | `bytecode.py` | Pure register-based interpreter |
-| `theory.py` | Finite categorical presentations and models |
+| `theory.py`, `presentations.py` | Typed path presentations, finite models, proofs, theory maps and checked diagram interpretations |
 | `tests/`, `examples/` | Regression tests and example programs |
 
 ## Documentation
@@ -89,11 +156,16 @@ Run `python3 catlang.py --help` for the complete command list. See the [language
 - [Language guide](docs/GUIDE.md)
 - [Resource semantics and causal history](docs/SEMANTICS.md)
 - [Graph equality, functional semantics and certificates](docs/V03_SEMANTICS.md)
+- [Protected resource semantics and plans](docs/V04_SEMANTICS.md)
+- [Structured task semantics](docs/V05_SEMANTICS.md)
+- [Structured task guide](docs/TASKS.md)
+- [Graph rewriting and history transparency](docs/V06_SEMANTICS.md)
+- [Rewrite guide](docs/REWRITING.md)
+- [Category presentations and interpretation semantics](docs/V07_SEMANTICS.md)
+- [Theory guide](docs/THEORIES.md)
 - [Development roadmap](docs/ROADMAP_STATUS.md)
 - [Changelog](CHANGELOG.md)
 
 ## Status
 
-Version 0.3.0 is a research prototype. The functional frontend is pure; general effectful higher-order programs are not yet supported. Resources and external I/O are simulated. Rewrite certificates cover a restricted set of rules, and the mathematical arguments have not been mechanized. The project does not yet have a native compiler, distributed runtime or kernel.
-
-The next milestone is a capability and permission model that can be integrated with higher-order functions without allowing unrestricted duplication of resources.
+Version 0.7.0 is a research prototype. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. The project does not yet have a native compiler, distributed runtime or kernel.

@@ -1,0 +1,5 @@
+[
+  {"name":"factor","lhs":"expanded","rhs":"factored","method":"polynomial"},
+  {"name":"double","lhs":"sum_twice","rhs":"twice_value","method":"polynomial"},
+  {"name":"involution","lhs":"double_not","rhs":"unchanged","method":"boolean"}
+]
