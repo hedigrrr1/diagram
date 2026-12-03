@@ -1,0 +1,12 @@
+// Recursive algebraic types, higher-order functions and let polymorphism.
+type Tree<a> = Leaf(a) | Branch(Tree<a>,Tree<a>);
+let rec map f tree =
+    match tree with
+    | Leaf(x) -> Leaf(f(x))
+    | Branch(l,r) -> Branch(map(f,l),map(f,r))
+    end
+in
+let twice f x = f(f(x)) in
+let tree = Branch(Leaf(2),Branch(Leaf(3),Leaf(5))) in
+let bool_tree = Branch(Leaf(true),Leaf(false)) in
+(map(twice(fun x -> x+1),tree),map(not,bool_tree))

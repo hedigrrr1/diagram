@@ -1,0 +1,62 @@
+# Every wire is consumed once. Copying and dropping must be explicit.
+# >> composes diagrams; ** places diagrams side by side.
+
+def bump(x: Int) -> Int {
+    let y = inc(x);
+    return y;
+}
+
+def shout(s: Text) -> Text {
+    let y = upper(s);
+    return y;
+}
+
+def roundtrip(x: Int) -> Int {
+    let a = inc(x);
+    let b = dec(a);
+    return b;
+}
+
+diagram twice = bump >> bump;
+diagram independent = twice ** shout;
+
+def square(x: Int) -> Int {
+    let (a, b) = copy(x);
+    let y = mul(a, b);
+    return y;
+}
+
+def constant_math() -> Int {
+    let a = 6;
+    let b = 7;
+    let c = mul(a, b);
+    return c;
+}
+
+def cleanup(x: Int, s: Text) -> (Int, Text) {
+    let a = inc(x);
+    let b = dec(a);
+    let c = reverse(s);
+    let d = reverse(c);
+    return b, d;
+}
+
+def report(p: Permit, path: Path, n: Int) -> (Permit, Text, Int) {
+    let file = open(p, path);
+    let (at_end, contents) = read(file);
+    let permit = close(at_end);
+    let title = upper(contents);
+    let number = square(n);
+    return permit, title, number;
+}
+
+# A function with no results must consume its inputs too.
+def forget(x: Text) -> () {
+    drop(x);
+    return ();
+}
+
+# Symmetry is a permutation of the output boundary, not a side effect.
+def swap(a: Int, b: Text) -> (Text, Int) {
+    return b, a;
+}

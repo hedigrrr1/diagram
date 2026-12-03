@@ -1,0 +1,7 @@
+{
+  "objects": ["A"],
+  "generators": {"f": ["A", "A"]},
+  "equations": [{"left": {"source": "A", "arrows": ["f", "f"]}, "right": {"source": "A", "arrows": []}}],
+  "query": {"left": {"source": "A", "arrows": ["f"]}, "right": {"source": "A", "arrows": []}},
+  "sizes": {"A": 2}
+}

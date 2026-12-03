@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "name": "lowered",
+  "inputs": [
+    {
+      "wire": 0,
+      "type": "Int",
+      "name": "x0"
+    }
+  ],
+  "nodes": [
+    {
+      "id": 0,
+      "op": "copy",
+      "inputs": [
+        0
+      ],
+      "outputs": [
+        {
+          "wire": 1,
+          "type": "Int",
+          "name": ""
+        },
+        {
+          "wire": 2,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    },
+    {
+      "id": 1,
+      "op": "const",
+      "inputs": [],
+      "outputs": [
+        {
+          "wire": 3,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": 1
+    },
+    {
+      "id": 2,
+      "op": "add",
+      "inputs": [
+        1,
+        3
+      ],
+      "outputs": [
+        {
+          "wire": 4,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    },
+    {
+      "id": 3,
+      "op": "const",
+      "inputs": [],
+      "outputs": [
+        {
+          "wire": 5,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": 1
+    },
+    {
+      "id": 4,
+      "op": "add",
+      "inputs": [
+        4,
+        5
+      ],
+      "outputs": [
+        {
+          "wire": 6,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    },
+    {
+      "id": 5,
+      "op": "copy",
+      "inputs": [
+        6
+      ],
+      "outputs": [
+        {
+          "wire": 7,
+          "type": "Int",
+          "name": ""
+        },
+        {
+          "wire": 8,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    },
+    {
+      "id": 6,
+      "op": "copy",
+      "inputs": [
+        8
+      ],
+      "outputs": [
+        {
+          "wire": 9,
+          "type": "Int",
+          "name": ""
+        },
+        {
+          "wire": 10,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    },
+    {
+      "id": 7,
+      "op": "mul",
+      "inputs": [
+        7,
+        9
+      ],
+      "outputs": [
+        {
+          "wire": 11,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    },
+    {
+      "id": 8,
+      "op": "const",
+      "inputs": [],
+      "outputs": [
+        {
+          "wire": 12,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": -1
+    },
+    {
+      "id": 9,
+      "op": "mul",
+      "inputs": [
+        2,
+        12
+      ],
+      "outputs": [
+        {
+          "wire": 13,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    },
+    {
+      "id": 10,
+      "op": "add",
+      "inputs": [
+        10,
+        13
+      ],
+      "outputs": [
+        {
+          "wire": 14,
+          "type": "Int",
+          "name": ""
+        }
+      ],
+      "literal": null
+    }
+  ],
+  "outputs": [
+    {
+      "wire": 11,
+      "type": "Int",
+      "name": ""
+    },
+    {
+      "wire": 14,
+      "type": "Int",
+      "name": ""
+    }
+  ],
+  "orders": []
+}

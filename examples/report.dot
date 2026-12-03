@@ -1,0 +1,27 @@
+digraph diagram {
+  rankdir=LR;
+  node [shape=box];
+  i0 [shape=oval,label="p: Permit"];
+  i1 [shape=oval,label="path: Path"];
+  i2 [shape=oval,label="n: Int"];
+  n0 [label="0: open"];
+  i0 -> n0 [label="w0: Permit (out 0, in 0)"];
+  i1 -> n0 [label="w1: Path (out 0, in 1)"];
+  n1 [label="1: read"];
+  n0 -> n1 [label="w3: File (out 0, in 0)"];
+  n2 [label="2: close"];
+  n1 -> n2 [label="w4: File (out 0, in 0)"];
+  n3 [label="3: upper"];
+  n1 -> n3 [label="w5: Text (out 1, in 0)"];
+  n4 [label="4: copy"];
+  i2 -> n4 [label="w2: Int (out 0, in 0)"];
+  n5 [label="5: mul"];
+  n4 -> n5 [label="w8: Int (out 0, in 0)"];
+  n4 -> n5 [label="w9: Int (out 1, in 1)"];
+  o0 [shape=oval,label="0: Permit"];
+  n2 -> o0 [label="w6: Permit (out 0)"];
+  o1 [shape=oval,label="1: Text"];
+  n3 -> o1 [label="w7: Text (out 0)"];
+  o2 [shape=oval,label="2: Int"];
+  n5 -> o2 [label="w10: Int (out 0)"];
+}

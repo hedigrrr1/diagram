@@ -1,0 +1,5 @@
+// The same function can be evaluated by the ML interpreter or lowered into
+// the typed graph. Copy/drop are inserted, not implicitly assumed for linear
+// resources (which cannot enter this fragment).
+let twice f x = f(f(x)) in
+fun x -> let y = twice(fun v -> v+1,x) in (y*y,y-x)

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "source": "01891dd1ba321f1dbf59c97b73db8de86bffce154fa5f3dd5317dc2f48886779",
+  "target": "ba80ae2300b3a4a2aaf6ce9cef9c02c8cfeea57acab1120c3e74c8441542d6ee",
+  "steps": [
+    {
+      "rule": "inverse",
+      "nodes": [
+        0,
+        1
+      ]
+    },
+    {
+      "rule": "inverse",
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "observation": "final-value"
+}

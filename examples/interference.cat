@@ -1,0 +1,8 @@
+# Rejected: two branches write the same named resource.
+def change(n: Int) -> Outcome {
+    let s = "counter";
+    let k = cell(s);
+    let r = put_cell(k,n);
+    return r;
+}
+diagram invalid = change ** change;

@@ -1,0 +1,48 @@
+# Named keys can be proven disjoint. Shared state and failures are explicit.
+def write_left(n: Int) -> Outcome {
+    let name = "left";
+    let k = cell(name);
+    let r = put_cell(k,n);
+    return r;
+}
+def write_right(n: Int) -> Outcome {
+    let name = "right";
+    let k = cell(name);
+    let r = put_cell(k,n);
+    return r;
+}
+diagram distinct = write_left ** write_right;
+
+def ordered(a: Int,b: Int) -> (Outcome,Outcome) {
+    let name = "counter";
+    let k = cell(name);
+    let (k1,k2) = copy(k);
+    let x = add_cell(k1,a);
+    let y = add_cell(k2,b);
+    return x,y;
+}
+
+def allocate_pair(a: Int,b: Int) -> (Outcome,Outcome) {
+    let na = "a";
+    let nb = "b";
+    let ka = cell(na);
+    let kb = cell(nb);
+    let ra = alloc_cell(ka,a);
+    let rb = alloc_cell(kb,b);
+    return ra,rb;
+}
+
+def shared_reader(k: Cell) -> Outcome {
+    let value = get_cell(k);
+    return value;
+}
+diagram two_reads = shared_reader ** shared_reader;
+
+def checkpoint(n: Int) -> Outcome {
+    let a = inc(n);
+    let b = dec(a);
+    let name = "counter";
+    let k = cell(name);
+    let result = put_cell(k,b);
+    return result;
+}

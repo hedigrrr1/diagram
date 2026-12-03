@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "graph": "4df0e8b60334db06d19ac4a558065588652efd5add0b79c3c7cdd74575335ccd",
+  "workers": 2,
+  "batches": [
+    [
+      0,
+      2
+    ],
+    [
+      1
+    ]
+  ]
+}

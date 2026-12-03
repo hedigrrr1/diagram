@@ -1,0 +1,4 @@
+// Import bump and shout from demo.cat with --import.
+let duplicate_composition f = compose(f,f) in
+let pipeline = tensor(duplicate_composition(bump),shout) in
+run(pipeline,(20,"diagram"))
