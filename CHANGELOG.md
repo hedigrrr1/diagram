@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha26
+
+- Move checked Text-capable `Value` register instruction and block terminator C emission into `compiler/emit_value.df`, covering all supported flow opcodes, calls, branches, jumps and returns.
+- Check each Diagram-generated fragment byte for byte against the Python reference emitter before compiling; retain Python for the frontend, Unicode data and C wrapper.
+- Exercise every Value opcode, standalone Text execution and adversarial rejection of altered generated operations and terminators.
+
 ## 3.10.0-alpha25
 
 - Emit checked scalar flow instruction bodies and block return, jump and branch control flow from Diagram source, with bytewise validation against the Python reference emitter.

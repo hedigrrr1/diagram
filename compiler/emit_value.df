@@ -1,0 +1,128 @@
+// Value-register C emission for checked Text, Unit, Bool and Int flow.
+// The host validates IR and pre-encodes UTF-8 Text constants as C byte literals.
+pub type Instr = Const(Int,Int) | TextConst(Text,Int,Int)
+  | Call(Int,[Int],Int)
+  | Add(Int,Int,Int) | Sub(Int,Int,Int) | Mul(Int,Int,Int)
+  | Neg(Int,Int) | Inc(Int,Int) | Dec(Int,Int) | Double(Int,Int)
+  | Div(Int,Int,Int) | Mod(Int,Int,Int)
+  | Eq(Int,Int,Int) | EqInt(Int,Int,Int)
+  | Lt(Int,Int,Int) | Le(Int,Int,Int)
+  | Gt(Int,Int,Int) | Ge(Int,Int,Int) | Not(Int,Int)
+  | Upper(Int,Int) | Reverse(Int,Int) | Concat(Int,Int,Int)
+  | Length(Int,Int) | ToText(Int,Int);
+pub type End = Return([Int]) | Jump(Int,[Int])
+  | Branch(Int,Int,[Int],Int,[Int]);
+let reg n = "r" ++ to_text(n) in
+let val n = "r" ++ to_text(n) ++ ".n" in
+let literal n =
+  if n == -9223372036854775808 then "INT64_MIN"
+  else if n < 0 then "(-INT64_C(" ++ to_text(-n) ++ "))"
+  else "INT64_C(" ++ to_text(n) ++ ")"
+in
+let checked name left right dest =
+  let d = reg(dest) in
+  "        Value " ++ d ++ " = {0};\n" ++
+  "        if (__builtin_" ++ name ++ "_overflow(" ++ left ++ ", " ++ right ++ ", &" ++ d ++ ".n)) return 1;"
+in
+let comparison name a b dest =
+  "        Value " ++ reg(dest) ++ " = {.n=" ++ val(a) ++ " " ++ name ++ " " ++ val(b) ++ "};"
+in
+let rec assignments refs index dest = match refs with
+  | [] -> ""
+  | [r, ..tail] ->
+      "        ca" ++ to_text(dest) ++ "[" ++ to_text(index) ++ "] = " ++ reg(r) ++ ";\n" ++
+      assignments(tail, index + 1, dest)
+end in
+let rec edge_assignments refs index prefix = match refs with
+  | [] -> ""
+  | [r, ..tail] ->
+      prefix ++ "next[" ++ to_text(index) ++ "] = " ++ reg(r) ++ ";\n" ++
+      edge_assignments(tail, index + 1, prefix)
+end in
+let transfer prefix target refs =
+  prefix ++ "Value next[ARG_WIDTH] = {0};\n" ++
+  edge_assignments(refs, 0, prefix) ++
+  prefix ++ "for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];\n" ++
+  prefix ++ "block = " ++ to_text(target) ++ ";\n" ++
+  prefix ++ "continue;"
+in
+let rec returns refs index = match refs with
+  | [] -> "        return 0;"
+  | [r, ..tail] ->
+      "        out[" ++ to_text(index) ++ "] = " ++ reg(r) ++ ";\n" ++
+      returns(tail, index + 1)
+end in
+let emit_end ending = match ending with
+  | Return(refs) -> returns(refs, 0)
+  | Jump(target,refs) -> transfer("        ", target, refs)
+  | Branch(condition,yes,yes_refs,no,no_refs) ->
+      "        if (" ++ val(condition) ++ ") {\n" ++
+      transfer("          ", yes, yes_refs) ++ "\n" ++
+      "        } else {\n" ++
+      transfer("          ", no, no_refs) ++ "\n" ++
+      "        }"
+end in
+let text_call name refs dest extra =
+  let d = reg(dest) in
+  "        Value " ++ d ++ " = {0};\n" ++
+  "        int text_status" ++ to_text(dest) ++ " = " ++ name ++ "(" ++ refs ++ ", &" ++ d ++
+  extra ++ ");\n" ++
+  "        if (text_status" ++ to_text(dest) ++ ") return text_status" ++ to_text(dest) ++ ";"
+in
+let emit op = match op with
+  | Const(value,dest) -> "        Value " ++ reg(dest) ++ " = {.n=" ++ literal(value) ++ "};"
+  | TextConst(bytes,size,dest) ->
+      "        Value " ++ reg(dest) ++ " = {.s=(const unsigned char*)" ++ bytes ++ ", .len=" ++ to_text(size) ++ "};"
+  | Call(target,refs,dest) ->
+      let d = to_text(dest) in
+      "        if (depth >= 256) return 4;\n" ++
+      "        Value ca" ++ d ++ "[ARG_WIDTH] = {0};\n" ++
+      assignments(refs, 0, dest) ++
+      "        Value cr" ++ d ++ "[1] = {0};\n" ++
+      "        int status" ++ d ++ " = run_block(" ++ to_text(target) ++ ", ca" ++ d ++ ", cr" ++ d ++ ", fuel, depth + 1, memory);\n" ++
+      "        if (status" ++ d ++ ") return status" ++ d ++ ";\n" ++
+      "        Value " ++ reg(dest) ++ " = cr" ++ d ++ "[0];"
+  | Add(a,b,dest) -> checked("add",val(a),val(b),dest)
+  | Sub(a,b,dest) -> checked("sub",val(a),val(b),dest)
+  | Mul(a,b,dest) -> checked("mul",val(a),val(b),dest)
+  | Neg(a,dest) -> checked("sub","INT64_C(0)",val(a),dest)
+  | Inc(a,dest) -> checked("add",val(a),"INT64_C(1)",dest)
+  | Dec(a,dest) -> checked("sub",val(a),"INT64_C(1)",dest)
+  | Double(a,dest) -> checked("mul",val(a),"INT64_C(2)",dest)
+  | Div(a,b,dest) ->
+      let left = val(a) in let right = val(b) in let d = reg(dest) in
+      "        if (" ++ right ++ " == 0) return 5;\n" ++
+      "        if (" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1) return 1;\n" ++
+      "        Value " ++ d ++ " = {0};\n" ++
+      "        " ++ d ++ ".n = " ++ left ++ " / " ++ right ++ ";\n" ++
+      "        int64_t rem" ++ to_text(dest) ++ " = " ++ left ++ " % " ++ right ++ ";\n" ++
+      "        if (rem" ++ to_text(dest) ++ " && ((rem" ++ to_text(dest) ++ " < 0) != (" ++ right ++ " < 0))) --" ++ d ++ ".n;"
+  | Mod(a,b,dest) ->
+      let left = val(a) in let right = val(b) in let d = reg(dest) in
+      "        if (" ++ right ++ " == 0) return 5;\n" ++
+      "        if (" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1) return 1;\n" ++
+      "        Value " ++ d ++ " = {0};\n" ++
+      "        " ++ d ++ ".n = " ++ left ++ " % " ++ right ++ ";\n" ++
+      "        if (" ++ d ++ ".n && ((" ++ d ++ ".n < 0) != (" ++ right ++ " < 0))) " ++ d ++ ".n += " ++ right ++ ";"
+  | Eq(a,b,dest) -> comparison("==",a,b,dest)
+  | EqInt(a,b,dest) -> comparison("==",a,b,dest)
+  | Lt(a,b,dest) -> comparison("<",a,b,dest)
+  | Le(a,b,dest) -> comparison("<=",a,b,dest)
+  | Gt(a,b,dest) -> comparison(">",a,b,dest)
+  | Ge(a,b,dest) -> comparison(">=",a,b,dest)
+  | Not(a,dest) -> "        Value " ++ reg(dest) ++ " = {.n=!" ++ val(a) ++ "};"
+  | Upper(a,dest) -> text_call("text_upper",reg(a),dest,", memory")
+  | Reverse(a,dest) -> text_call("text_reverse",reg(a),dest,", memory")
+  | Concat(a,b,dest) -> text_call("text_concat",reg(a) ++ ", " ++ reg(b),dest,", memory")
+  | Length(a,dest) -> text_call("text_length",reg(a),dest,"")
+  | ToText(a,dest) -> text_call("text_from_int",reg(a),dest,", memory")
+end in
+let rec reverse xs acc = match xs with
+  | [] -> acc
+  | [x, ..tail] -> reverse(tail, [x, ..acc])
+end in
+let rec walk ops acc = match ops with
+  | [] -> reverse(acc, [])
+  | [op, ..tail] -> walk(tail, [emit(op), ..acc])
+end in
+fun input -> {ops=walk(input.ops, []), term=emit_end(input.term)}

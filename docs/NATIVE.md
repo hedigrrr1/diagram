@@ -50,7 +50,7 @@ bound on the memory used by arbitrary integer/string computations.
 
 ## Native execution
 
-For checked scalar flow programs, `flow-native-c` prints standalone C. The numeric instruction and block terminator bodies come from [Diagram source](../compiler/emit_scalar.df) and are checked against the Python reference emitter. Parsing, type checking, optimization orchestration, C wrapper generation and Text C emission remain Python build-time stages. The compiled executable itself does not invoke Python. See [Diagram code generation](ALPHA25_DIAGRAM_CODEGEN.md).
+For checked scalar flow programs, `flow-native-c` prints standalone C. Numeric and Text-capable instruction and terminator bodies come from [Diagram source](../compiler/emit_scalar.df) and [Value source](../compiler/emit_value.df) and are checked against their Python reference emitters. Parsing, type checking, optimization orchestration, Unicode table preparation and C wrapper generation remain Python build-time stages. The compiled executable itself does not invoke Python. See [Value code generation](ALPHA26_DIAGRAM_VALUE_CODEGEN.md).
 
 ```sh
 python3 catlang.py native-run examples/rewrite.cat pipeline --args '[2,3,4,true]'

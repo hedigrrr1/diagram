@@ -214,7 +214,95 @@ static inline DIAGRAM_MAYBE_UNUSED int text_upper(Value input, Value *out, size_
 '''
 
 
+def reference_operation(op, register):
+    """Python reference for a single Value-register C operation."""
+    rows = []
+    tag = op[0]
+    dest = f'r{register}'
+    if tag == 'const':
+        value = op[1]
+        if type(value) is str:
+            data = _constant(value)
+            rows.append(f'        Value {dest} = {{.s=(const unsigned char*){_bytes_literal(data)}, .len={len(data)}}};')
+        else:
+            number = int(value) if value is not None else 0
+            rows.append(f'        Value {dest} = {{.n={_literal(number)}}};')
+    elif tag == 'call':
+        target, refs = op[1:]
+        rows += [f'        if (depth >= {MAX_TEXT_DEPTH}) return 4;',
+                  f'        Value ca{register}[ARG_WIDTH] = {{0}};']
+        rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
+        rows += [f'        Value cr{register}[1] = {{0}};',
+                  f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1, memory);',
+                  f'        if (status{register}) return status{register};',
+                  f'        Value {dest} = cr{register}[0];']
+    elif tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
+        if tag in ('add', 'sub', 'mul'):
+            fn, left, right = tag, f'r{op[1]}.n', f'r{op[2]}.n'
+        elif tag == 'neg':
+            fn, left, right = 'sub', 'INT64_C(0)', f'r{op[1]}.n'
+        else:
+            fn = 'mul' if tag == 'double' else 'add' if tag == 'inc' else 'sub'
+            left = f'r{op[1]}.n'
+            right = 'INT64_C(2)' if tag == 'double' else 'INT64_C(1)'
+        rows += [f'        Value {dest} = {{0}};',
+                  f'        if (__builtin_{fn}_overflow({left}, {right}, &{dest}.n)) return 1;']
+    elif tag in ('div_int', 'mod_int'):
+        left, right = f'r{op[1]}.n', f'r{op[2]}.n'
+        rows += [f'        if ({right} == 0) return 5;',
+                  f'        if ({left} == INT64_MIN && {right} == -1) return 1;',
+                  f'        Value {dest} = {{0}};']
+        if tag == 'div_int':
+            rows += [f'        {dest}.n = {left} / {right};',
+                      f'        int64_t rem{register} = {left} % {right};',
+                      f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest}.n;']
+        else:
+            rows += [f'        {dest}.n = {left} % {right};',
+                      f'        if ({dest}.n && (({dest}.n < 0) != ({right} < 0))) {dest}.n += {right};']
+    elif tag == 'not':
+        rows.append(f'        Value {dest} = {{.n=!r{op[1]}.n}};')
+    elif tag in ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int'):
+        cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
+               'gt_int': '>', 'ge_int': '>='}[tag]
+        rows.append(f'        Value {dest} = {{.n=r{op[1]}.n {cmp} r{op[2]}.n}};')
+    elif tag in ('upper', 'reverse', 'concat', 'length', 'to_text'):
+        function = {'upper': 'text_upper', 'reverse': 'text_reverse',
+                    'concat': 'text_concat', 'length': 'text_length',
+                    'to_text': 'text_from_int'}[tag]
+        rows.append(f'        Value {dest} = {{0}};')
+        args = ', '.join(f'r{ref}' for ref in op[1:])
+        extra = '' if tag == 'length' else ', memory'
+        rows += [f'        int text_status{register} = {function}({args}, &{dest}{extra});',
+                  f'        if (text_status{register}) return text_status{register};']
+    else:
+        raise DiagramError(f'native Text flow does not support {tag}')
+    return rows
+
+
+def reference_terminator(end):
+    """Python reference for Value-register return, jump and branch."""
+    def transfer(target, refs):
+        rows = ['        Value next[ARG_WIDTH] = {0};']
+        rows += [f'        next[{i}] = r{ref};' for i, ref in enumerate(refs)]
+        rows += ['        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];',
+                 f'        block = {target};', '        continue;']
+        return rows
+
+    if end[0] == 'return':
+        return ([f'        out[{i}] = r{ref};' for i, ref in enumerate(end[1])]
+                + ['        return 0;'])
+    if end[0] == 'jump':
+        return transfer(end[1], end[2])
+    rows = [f'        if (r{end[1]}.n) {{']
+    rows += ['  ' + row for row in transfer(end[2], end[3])]
+    rows.append('        } else {')
+    rows += ['  ' + row for row in transfer(end[4], end[5])]
+    rows.append('        }')
+    return rows
+
+
 def emit_c_text(program):
+    from flow_diagram_codegen import emit_value_block
     if any(len(b.signature.params) > MAX_TEXT_WIDTH for b in program.blocks):
         raise DiagramError('native Text flow supports at most 64 parameters per block')
     if any(len(b.ops) > MAX_TEXT_BLOCK_OPS for b in program.blocks):
@@ -248,93 +336,26 @@ def emit_c_text(program):
     def tick():
         return ['        if (!*fuel) return 3;', '        --*fuel;']
 
-    def transfer(target, refs):
-        rows = ['        Value next[ARG_WIDTH] = {0};']
-        rows += [f'        next[{i}] = r{ref};' for i, ref in enumerate(refs)]
-        rows += ['        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];',
-                 f'        block = {target};', '        continue;']
-        return rows
-
     for index, block in enumerate(program.blocks):
         lines += [f'      case {index}: {{']
         for i in range(len(block.signature.params)):
             lines.append(f'        Value r{i} = args[{i}];')
         register = len(block.signature.params)
-        for op in block.ops:
+        diagram_ops, diagram_end = emit_value_block(block)
+        if len(diagram_ops) != len(block.ops):
+            raise DiagramError('Diagram Value codegen omitted an operation')
+        for op, emitted in zip(block.ops, diagram_ops):
             lines += tick()
-            tag = op[0]
-            dest = f'r{register}'
-            if tag == 'const':
-                value = op[1]
-                if type(value) is str:
-                    data = _constant(value)
-                    lines.append(f'        Value {dest} = {{.s=(const unsigned char*){_bytes_literal(data)}, .len={len(data)}}};')
-                else:
-                    number = int(value) if value is not None else 0
-                    lines.append(f'        Value {dest} = {{.n={_literal(number)}}};')
-            elif tag == 'call':
-                target, refs = op[1:]
-                lines += [f'        if (depth >= {MAX_TEXT_DEPTH}) return 4;',
-                          f'        Value ca{register}[ARG_WIDTH] = {{0}};']
-                lines += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
-                lines += [f'        Value cr{register}[1] = {{0}};',
-                          f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1, memory);',
-                          f'        if (status{register}) return status{register};',
-                          f'        Value {dest} = cr{register}[0];']
-            elif tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
-                if tag in ('add', 'sub', 'mul'):
-                    fn, left, right = tag, f'r{op[1]}.n', f'r{op[2]}.n'
-                elif tag == 'neg':
-                    fn, left, right = 'sub', 'INT64_C(0)', f'r{op[1]}.n'
-                else:
-                    fn = 'mul' if tag == 'double' else 'add' if tag == 'inc' else 'sub'
-                    left = f'r{op[1]}.n'
-                    right = 'INT64_C(2)' if tag == 'double' else 'INT64_C(1)'
-                lines += [f'        Value {dest} = {{0}};',
-                          f'        if (__builtin_{fn}_overflow({left}, {right}, &{dest}.n)) return 1;']
-            elif tag in ('div_int', 'mod_int'):
-                left, right = f'r{op[1]}.n', f'r{op[2]}.n'
-                lines += [f'        if ({right} == 0) return 5;',
-                          f'        if ({left} == INT64_MIN && {right} == -1) return 1;',
-                          f'        Value {dest} = {{0}};']
-                if tag == 'div_int':
-                    lines += [f'        {dest}.n = {left} / {right};',
-                              f'        int64_t rem{register} = {left} % {right};',
-                              f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest}.n;']
-                else:
-                    lines += [f'        {dest}.n = {left} % {right};',
-                              f'        if ({dest}.n && (({dest}.n < 0) != ({right} < 0))) {dest}.n += {right};']
-            elif tag == 'not':
-                lines.append(f'        Value {dest} = {{.n=!r{op[1]}.n}};')
-            elif tag in ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int'):
-                cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
-                       'gt_int': '>', 'ge_int': '>='}[tag]
-                lines.append(f'        Value {dest} = {{.n=r{op[1]}.n {cmp} r{op[2]}.n}};')
-            elif tag in ('upper', 'reverse', 'concat', 'length', 'to_text'):
-                function = {'upper': 'text_upper', 'reverse': 'text_reverse',
-                            'concat': 'text_concat', 'length': 'text_length',
-                            'to_text': 'text_from_int'}[tag]
-                lines.append(f'        Value {dest} = {{0}};')
-                args = ', '.join(f'r{ref}' for ref in op[1:])
-                extra = '' if tag == 'length' else ', memory'
-                lines += [f'        int text_status{register} = {function}({args}, &{dest}{extra});',
-                          f'        if (text_status{register}) return text_status{register};']
-            else:
-                raise DiagramError(f'native Text flow does not support {tag}')
+            expected = reference_operation(op, register)
+            if emitted != expected:
+                raise DiagramError(f'Diagram Value codegen disagrees with Python for {op[0]}')
+            lines += emitted
             register += 1
         lines += tick()
-        end = block.end
-        if end[0] == 'return':
-            lines += [f'        out[{i}] = r{ref};' for i, ref in enumerate(end[1])]
-            lines.append('        return 0;')
-        elif end[0] == 'jump':
-            lines += transfer(end[1], end[2])
-        else:
-            lines.append(f'        if (r{end[1]}.n) {{')
-            lines += ['  ' + row for row in transfer(end[2], end[3])]
-            lines.append('        } else {')
-            lines += ['  ' + row for row in transfer(end[4], end[5])]
-            lines.append('        }')
+        expected_end = reference_terminator(block.end)
+        if diagram_end != expected_end:
+            raise DiagramError(f'Diagram Value codegen disagrees with Python for {block.end[0]} terminator')
+        lines += diagram_end
         lines.append('      }')
     lines += ['      default: return 2;', '    }', '  }', '}']
     lines += [
