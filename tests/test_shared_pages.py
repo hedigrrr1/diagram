@@ -12,6 +12,7 @@ import unittest
 from test_dynamic_vm import VM, image, PAGE, OK, BAD, FULL, CORRUPT, HEAP, R, W, X
 from test_dynamic_ipc import State, Reply, U, SPAWN, JOIN, EXIT, ALLOC, RELEASE
 from test_sessions import Ledger, OPEN, ACCEPT, TSEND, TRECV, NEW as CELL_NEW, WRITE as CELL_WRITE
+from microkernel.toolchain import cross_tools_available
 from microkernel.session import build as sb
 
 NEW, ADDRESS, LEND, RETURN, REVOKE, DESTROY = range(60, 66)
@@ -142,7 +143,8 @@ class SharedPages(unittest.TestCase):
                     if r is not None: physical.add(r)
                 self.assertEqual(len(physical),int(q is not None))
     def test_cross_build_guest_loader_and_transcript(self):
-        if not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')): self.skipTest('RV64 toolchain unavailable')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         with tempfile.TemporaryDirectory() as td:
             elf=sb.build(td,shared=True); self.assertTrue(sb.check(elf))
             for name in ('parent','child'):

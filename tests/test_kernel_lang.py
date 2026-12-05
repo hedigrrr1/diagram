@@ -11,6 +11,7 @@ import unittest
 
 from core import DiagramError
 from kernel_lang import compile_source,emit_assembly,ABI,MAX_WORD
+from microkernel.toolchain import cross_tools_available
 from microkernel.session import build as sb
 from test_shared_pages import SharedLedger,SharedVM
 from test_sessions import View
@@ -65,7 +66,10 @@ class CompiledGuest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cc=shutil.which(os.environ.get('CC','cc'))
-        if not cc or not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')):raise unittest.SkipTest('host/RV64 compilers unavailable')
+        if not cc:
+            raise unittest.SkipTest('host C compiler unavailable')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         td=tempfile.TemporaryDirectory();cls.addClassCleanup(td.cleanup);d=Path(td.name);h=sb.HERE
         cls.kernel=sb.build(d,compiled=True);cls.parent=(d/'parent.elf').read_bytes();cls.child=(d/'child.elf').read_bytes()
         import sys

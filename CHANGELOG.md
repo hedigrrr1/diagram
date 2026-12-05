@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.10.0-alpha10
+
+- Add a portable typed block artifact with checked branches, jumps, calls, scalar registers, multi-output boundaries and bounded execution.
+- Compile monomorphic scalar `.df` functions with runtime branches and recursion, including direct calls to imported pure scalar diagrams. Lower pure scalar `.cat` graphs to the same artifact.
+- Add `flow-build`, `flow-check` and `flow-run` commands with executable examples and adversarial validation.
+- Select RV64-capable Clang for cross-builds on macOS and expose explicit toolchain overrides.
+
+
 ## 3.10.0-alpha9
 
 - Build a typed functional expression IR after type inference, preserving source locations/forms as an exact canonical tree round trip.

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from microkernel.toolchain import cross_tools_available
 from microkernel import build as kb
 from test_microkernel import State, Reply, OK, BAD_HANDLE, QUOTA, CLOSED, EXIT, EXITED
 from test_kernel_pages import Pages, PAGE, COUNT, STACK, DATA, PAGE_ALLOC, PAGE_FREE
@@ -120,8 +121,8 @@ class Sv39(unittest.TestCase):
                 if p in owners: mapping[(DATA0,DATA1)[p]]=owners[p],R|W
                 self.assert_map(p,mapping)
     def test_elf_bank(self):
-        if not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')): self.skipTest('RV64 tools unavailable')
-        if 'riscv64' not in subprocess.run([os.environ.get('RISCV_CLANG','clang'),'--print-targets'],capture_output=True,text=True).stdout: self.skipTest('RV64 target unavailable')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         with tempfile.TemporaryDirectory() as td:
             info=kb.inspect(kb.build(td,'sv39-roundtrip')); bank=info['page_tables']; self.assertEqual(bank['size'],32768); self.assertEqual(bank['address']%32768,0)
             self.assertIsNone(kb.inspect(kb.build(td,'normal'))['page_tables'])

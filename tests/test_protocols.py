@@ -14,6 +14,7 @@ from protocols import Protocol, TAGS, analyze_plan, parse_plan
 import test_sessions as legacy
 from test_dynamic_vm import OK, BAD, BLOCK
 from test_dynamic_ipc import SPAWN, EXIT, JOIN
+from microkernel.toolchain import cross_tools_available
 from microkernel.session import build as sb
 
 OPEN, ACCEPT = 46, 47
@@ -184,9 +185,8 @@ class KernelProtocols(unittest.TestCase):
         self.assertFalse(self.lib.ts_actions_independent(self.p,a,CANCEL,x,0,c,S,v,1))
 
     def test_programmable_guest_build_and_loader(self):
-        if not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')): self.skipTest('cross compiler unavailable')
-        targets=subprocess.run([os.environ.get('RISCV_CLANG','clang'),'--print-targets'],capture_output=True,text=True,timeout=10)
-        if targets.returncode or 'riscv64' not in targets.stdout: self.skipTest('RV64 target unavailable')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         with tempfile.TemporaryDirectory() as td:
             elf=sb.build(td,True); self.assertTrue(sb.check(elf))
             for name in ('parent','child'):

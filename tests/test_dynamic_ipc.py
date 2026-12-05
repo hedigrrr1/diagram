@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from test_dynamic_vm import VM, image, PAGE, HEAP, OK, BAD, FULL, BLOCK, CORRUPT, FREE, LIVE, ZOMBIE
+from microkernel.toolchain import cross_tools_available
 from microkernel.ipc import build as ib
 
 ALLOC, RELEASE, SPAWN, JOIN, EXIT, YIELD = range(20, 26)
@@ -179,9 +180,8 @@ class DynamicIPC(unittest.TestCase):
                 self.assertFalse(self.caps()); _,a,_=self.invoke('start',self.elf,len(self.elf)); b=self.spawn(a); c=self.spawn(a); d=self.spawn(b)
                 handles=[a,b,c,d]; tree={a:{b,c},b:{a,d},c:{a},d:{b}}; caps={}; waiting=set()
     def test_cross_build_and_transcript_contract(self):
-        if not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')): self.skipTest('cross compiler unavailable')
-        targets=subprocess.run([os.environ.get('RISCV_CLANG','clang'),'--print-targets'],capture_output=True,text=True,timeout=10)
-        if targets.returncode or 'riscv64' not in targets.stdout: self.skipTest('configured Clang has no RV64 target')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         with tempfile.TemporaryDirectory() as td:
             elf=ib.build(td); self.assertTrue(ib.check(elf))
             self.assertEqual(self.call(self.root,SPAWN)[0],OK)

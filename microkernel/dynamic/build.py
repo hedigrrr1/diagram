@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
 """Build and optionally boot the independent dynamic-process experiment."""
 import argparse
-import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
+import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-
-
-def tool(name, env):
-    result = shutil.which(os.environ.get(env, name))
-    if not result:
-        raise RuntimeError(f'{name} unavailable; configure {env}')
-    return result
+sys.path.insert(0, str(ROOT))
+from microkernel.toolchain import tool
 
 
 def check(path):

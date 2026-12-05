@@ -142,6 +142,13 @@ def main(argv=None):
     for cmd in ('bytecode-check','bytecode-run'):
         a=subs.add_parser(cmd); a.add_argument('source')
         if cmd=='bytecode-run': a.add_argument('--args',default='[]')
+    a=subs.add_parser('flow-build',help='compile a pure scalar .df function or .cat diagram')
+    a.add_argument('source'); a.add_argument('name',nargs='?',help='required for .cat definitions')
+    for cmd in ('flow-check','flow-run'):
+        a=subs.add_parser(cmd,help='check or run a typed flow artifact')
+        a.add_argument('source')
+        if cmd=='flow-run':
+            a.add_argument('--args',default='[]'); a.add_argument('--fuel',type=int,default=100000)
     a=subs.add_parser('rewrite-search',help='bounded search using independently checked user rules')
     a.add_argument('source'); a.add_argument('name'); a.add_argument('rules')
     a.add_argument('--rule-source',help='optional separate .cat file containing rule diagrams')
@@ -418,6 +425,29 @@ def main(argv=None):
                     if not isinstance(v,Plan): raise DiagramError('plan-export expects a Plan value')
                     show(v.graph.serialize())
                 else: show({'type':pretty(t),'value':encode_fun(v)})
+            return 0
+        if args.command=='flow-build':
+            if args.source.endswith('.df'):
+                if args.name is not None: raise DiagramError('a .df flow function takes no definition name')
+                from flow_functional import compile_unit
+                program=compile_unit(ModuleLoader.for_file(args.source).functional(args.source))
+            elif args.source.endswith('.cat'):
+                if args.name is None: raise DiagramError('a .cat flow diagram needs a definition name')
+                from flow_graph import compile_graph
+                diagrams=compile_file(args.source)
+                if args.name not in diagrams: raise DiagramError(f'unknown diagram {args.name}')
+                program=compile_graph(diagrams[args.name])
+            else:
+                raise DiagramError('flow-build expects a .df or .cat source')
+            show(program.to_data()); return 0
+        if args.command in ('flow-check','flow-run'):
+            from flow_ir import Program
+            program=Program.loads(DiskPath(args.source).read_bytes())
+            if args.command=='flow-check':
+                show({'params':program.params,'results':program.results,'blocks':len(program.blocks)})
+            else:
+                values=json.loads(args.args)
+                show({'values':program.run(values,args.fuel)})
             return 0
         if args.command=='graph-check':
             from graph import deserialize

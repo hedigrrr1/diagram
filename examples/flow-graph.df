@@ -1,0 +1,2 @@
+import "demo.cat" as graph;
+fun n -> if n < 0 then run(graph.bump, -n) else run(graph.bump, n)

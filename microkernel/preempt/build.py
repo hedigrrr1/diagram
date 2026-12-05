@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build and optionally boot dynamic preemptive IPC and quiescence experiments."""
 import argparse
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -9,7 +8,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
-from microkernel.dynamic.build import check, tool
+from microkernel.dynamic.build import check
+from microkernel.toolchain import tool
 
 MODES = ('preempt', 'quiescent')
 

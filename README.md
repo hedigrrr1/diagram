@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha9 adds a checked typed expression IR as the shared input to the functional stack compiler and graph-lowering frontend. It carries inferred types on branches, recursive groups, records, patterns and calls while preserving an exact source-tree round trip. Alpha8 adds demand-driven stream tails to the functional library. See [current architecture and limits](docs/ALPHA9_LANGUAGE.md).
+Version 3.10.0-alpha10 compiles runtime branches and recursive scalar functions into portable typed control-flow blocks. Pure scalar `.cat` diagrams use the same checked artifact. The flow command can build, validate and run either source form. See the [flow contract and examples](docs/ALPHA10_FLOW.md).
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 

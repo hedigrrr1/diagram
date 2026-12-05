@@ -11,6 +11,7 @@ import unittest
 
 from test_dynamic_ipc import State, Reply, U, SPAWN, JOIN, EXIT, RECV, MINT, SEND
 from test_dynamic_vm import image, PAGE, OK, BAD, FULL, BLOCK
+from microkernel.toolchain import cross_tools_available
 from microkernel.session import build as sb
 
 OPEN, ACCEPT, TSEND, TRECV, CLOSE, CANCEL = range(40, 46)
@@ -167,9 +168,8 @@ class Sessions(unittest.TestCase):
     def test_bad_ledger_rejected(self):
         a,b=self.a,self.b; x,y=self.pair(); w=self.ok(a,NEW,7); self.s.cells[0].token=x; self.assertFalse(self.lib.ts_validate(self.p)); self.s.cells[0].token=w; self.assertTrue(self.lib.ts_validate(self.p)); self.s.sessions[0].phase=4; self.s.sessions[0].word=2; self.assertFalse(self.lib.ts_validate(self.p))
     def test_cross_build_and_actual_loader(self):
-        if not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')): self.skipTest('cross compiler unavailable')
-        targets=subprocess.run([os.environ.get('RISCV_CLANG','clang'),'--print-targets'],capture_output=True,text=True,timeout=10)
-        if targets.returncode or 'riscv64' not in targets.stdout: self.skipTest('RV64 target unavailable')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         with tempfile.TemporaryDirectory() as td:
             path=sb.build(td); self.assertTrue(sb.check(path));
             for name in ('parent','child'):

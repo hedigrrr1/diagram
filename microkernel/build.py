@@ -3,29 +3,22 @@
 from __future__ import annotations
 import argparse
 import json
-import os
 import re
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+sys.path.insert(0, str(ROOT))
+from microkernel.toolchain import tool
 MODES = {'normal': 0, 'peer-read': 1, 'kernel-read': 2,
          'code-write': 3, 'stack-execute': 4, 'preempt': 5,
          'page-roundtrip': 6, 'page-stale': 7, 'page-peer-read': 8,
          'sv39-roundtrip': 9, 'sv39-stale': 10, 'sv39-peer-read': 11,
          'sv39-code-write': 12, 'sv39-stack-execute': 13, 'sv39-preempt': 14}
 
-
-def tool(name, env):
-    configured = os.environ.get(env, name)
-    found = shutil.which(configured)
-    if found is None:
-        raise RuntimeError(f'{configured} not found; set {env} to its executable path')
-    return found
 
 
 def service(path):

@@ -11,6 +11,7 @@ import unittest
 
 from test_dynamic_ipc import State, Reply, MINT, SEND, RECV, REVOKE, DROP, JOIN, SPAWN, EXIT, YIELD, WAIT_RECV, WAIT_JOIN, HELD
 from test_dynamic_vm import VM, image, PAGE, OK, BAD, FULL, BLOCK, LIVE, FREE, ZOMBIE
+from microkernel.toolchain import cross_tools_available
 from microkernel.preempt import build as pb
 
 U=ct.c_uint64
@@ -137,10 +138,8 @@ class DynamicScheduler(unittest.TestCase):
             self.assertIn(self.call(h,op,a,b).status,(OK,BAD,FULL,BLOCK))
         self.assertGreater(decisions,500); self.assertGreater(resumes,0); self.assertGreater(restarts,0)
     def test_cross_build_and_loader(self):
-        clang=shutil.which(os.environ.get('RISCV_CLANG','clang')); lld=shutil.which(os.environ.get('RISCV_LLD','ld.lld'))
-        if not clang or not lld: self.skipTest('cross compiler unavailable')
-        targets=subprocess.run([clang,'--print-targets'],capture_output=True,text=True,timeout=10)
-        if targets.returncode or 'riscv64' not in targets.stdout: self.skipTest('configured Clang has no RV64 target')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         with tempfile.TemporaryDirectory() as td:
             for mode in pb.MODES:
                 out=Path(td)/mode; elf=pb.build(out,mode); self.assertTrue(pb.check(elf))

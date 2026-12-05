@@ -1,22 +1,14 @@
 #!/usr/bin/env python3
 """Build and optionally boot the dynamic capability IPC experiment."""
 import argparse
-import os
 from pathlib import Path
-import shutil
 import sys
 import subprocess
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
-
-
-def tool(name, env):
-    result = shutil.which(os.environ.get(env, name))
-    if not result:
-        raise RuntimeError(f'{name} unavailable; configure {env}')
-    return result
+from microkernel.toolchain import tool
 
 
 from microkernel.dynamic.build import check

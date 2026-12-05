@@ -2,9 +2,7 @@
 """Build and optionally boot the typed session and shared-cell experiment."""
 import argparse
 import json
-import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 
@@ -14,7 +12,8 @@ ROOT = HERE.parent.parent
 
 import sys
 sys.path.insert(0,str(ROOT))
-from microkernel.dynamic.build import check, tool
+from microkernel.dynamic.build import check
+from microkernel.toolchain import tool
 from protocols import analyze_plan
 from kernel_lang import emit_assembly
 

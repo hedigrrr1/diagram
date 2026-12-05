@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from microkernel.toolchain import cross_tools_available
 from microkernel import build as kb
 
 ALLOC, LOAD, STORE, DROP, SEND, RECV, EXIT, YIELD, COMPUTE = range(1, 10)
@@ -291,12 +292,8 @@ class Syscalls(unittest.TestCase):
 class KernelImage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')):
-            raise unittest.SkipTest('RISC-V Clang/LLD unavailable')
-        targets = subprocess.run([os.environ.get('RISCV_CLANG','clang'), '--print-targets'],
-                                 capture_output=True, text=True, timeout=10)
-        if targets.returncode or 'riscv64' not in targets.stdout:
-            raise unittest.SkipTest('configured Clang has no RV64 target')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         td=tempfile.TemporaryDirectory(prefix='diagram-kernel-elf-')
         cls.addClassCleanup(td.cleanup)
         cls.out=Path(td.name)

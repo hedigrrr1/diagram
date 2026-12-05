@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from microkernel.toolchain import cross_tools_available
 from microkernel.dynamic import build as db
 
 PAGE=4096; CODE=0x40000000; STACK=0x40002000; HEAP=0x40004000
@@ -132,8 +133,8 @@ class Dynamic(unittest.TestCase):
                     self.assertEqual(self.trans(h,va,W) is not None,bool(perms&W)); self.assertEqual(self.trans(h,va,X) is not None,bool(perms&X))
                     if pa is not None: self.assertNotIn(pa,used); used.add(pa)
     def test_actual_elf(self):
-        if not shutil.which(os.environ.get('RISCV_CLANG','clang')) or not shutil.which(os.environ.get('RISCV_LLD','ld.lld')): self.skipTest('RV64 tools unavailable')
-        if 'riscv64' not in subprocess.run([os.environ.get('RISCV_CLANG','clang'),'--print-targets'],capture_output=True,text=True).stdout: self.skipTest('RV64 target unavailable')
+        if not cross_tools_available():
+            raise unittest.SkipTest('RV64 Clang and LLD required')
         with tempfile.TemporaryDirectory() as td:
             elf=db.build(td); self.assertEqual(len(db.check(elf)),2)
             for name in ('parent','child'):

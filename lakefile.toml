@@ -1,5 +1,5 @@
 name = "diagram"
-version = "3.10.0-alpha6"
+version = "3.10.0-alpha10"
 srcDir = "proofs"
 defaultTargets = ["diagram-translate", "Scheduling"]
 
