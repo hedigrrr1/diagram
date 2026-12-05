@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha30
+
+- Add a Diagram-authored reachability pass over checked calls, jumps and branches, with stable block renumbering and independent Python validation.
+- Prune unreachable blocks before constant analysis and newly dead branch arms after checked branch simplification; revalidate the compacted flow artifact.
+- Test call targets, cycles, dynamic branches, false maps, idempotence and native execution of pruned programs.
+
 ## 3.10.0-alpha29
 
 - Remove Python's large-block constant-folding fallback; run Diagram-authored analysis for every candidate block through the functional VM.

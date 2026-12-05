@@ -82,7 +82,8 @@ class DiagramFold(unittest.TestCase):
         original = Program.from_data({
             'format': 'diagram-flow-v1', 'results': ['Int'],
             'blocks': [{'params': [], 'ops': [['const', 2], ['inc', 0]],
-                        'end': ['return', [1]]} for _ in range(33)]})
+                        'end': ['jump', index + 1, []] if index < 32
+                               else ['return', [1]]} for index in range(33)]})
         with patch('flow_diagram_fold._proposals', wraps=_proposals) as proposals:
             optimized = fold(original)
         self.assertEqual(proposals.call_count, 33)
@@ -99,12 +100,13 @@ class DiagramFold(unittest.TestCase):
         self.assertEqual(optimized.run([]), original.run([]))
 
     def test_diagram_facts_simplify_constant_branch(self):
-        for sign, target, outcome in (('>', 1, 8), ('<', 2, 9)):
+        for sign, outcome in (('>', 8), ('<', 9)):
             with self.subTest(sign=sign):
                 original = compile_unit(prepare(f'fun x -> if 2 + 3 {sign} 4 then x + 1 else x + 2'))
                 optimized = fold(original)
                 self.assertEqual(original.blocks[0].end[0], 'branch')
-                self.assertEqual(optimized.blocks[0].end[:2], ('jump', target))
+                self.assertEqual(optimized.blocks[0].end[:2], ('jump', 1))
+                self.assertEqual(len(optimized.blocks), 2)
                 self.assertIn(('const', sign == '>'), optimized.blocks[0].ops)
                 for value in (-3, 0, 7):
                     self.assertEqual(original.run([value]), optimized.run([value]))

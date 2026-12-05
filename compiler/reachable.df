@@ -1,0 +1,73 @@
+// Reachability and stable block renumbering for checked flow programs.
+// Input blocks carry call targets and a typed terminator. Block 0 is the entry.
+pub type Term = Return | Jump(Int) | Branch(Int,Int);
+type Blocks = Vacant | Block([Int],Term,Blocks,Blocks);
+type Seen = Unseen | Mark(Bool,Seen,Seen);
+let rec insert table key entry =
+  let node = match table with
+    | Vacant -> {calls=[],term=Return,left=Vacant,right=Vacant}
+    | Block(calls,term,left,right) -> {calls,term,left,right}
+  end in
+  if key == 1 then Block(entry.calls,entry.term,node.left,node.right)
+  else if key % 2 == 0 then
+    Block(node.calls,node.term,insert(node.left,key / 2,entry),node.right)
+  else Block(node.calls,node.term,node.left,insert(node.right,key / 2,entry))
+in
+let rec index_blocks blocks position table = match blocks with
+  | [] -> table
+  | [block, ..tail] -> index_blocks(tail, position + 1, insert(table,position + 1,block))
+end in
+let rec lookup table key = match table with
+  | Vacant -> {calls=[],term=Return}
+  | Block(calls,term,left,right) ->
+      if key == 1 then {calls,term}
+      else if key % 2 == 0 then lookup(left,key / 2)
+      else lookup(right,key / 2)
+end in
+let rec marked tree key = match tree with
+  | Unseen -> false
+  | Mark(yes,left,right) ->
+      if key == 1 then yes
+      else if key % 2 == 0 then marked(left,key / 2)
+      else marked(right,key / 2)
+end in
+let rec mark tree key =
+  let node = match tree with
+    | Unseen -> {yes=false,left=Unseen,right=Unseen}
+    | Mark(yes,left,right) -> {yes,left,right}
+  end in
+  if key == 1 then Mark(true,node.left,node.right)
+  else if key % 2 == 0 then Mark(node.yes,mark(node.left,key / 2),node.right)
+  else Mark(node.yes,node.left,mark(node.right,key / 2))
+in
+let rec push targets pending = match targets with
+  | [] -> pending
+  | [target, ..tail] -> [target, ..push(tail,pending)]
+end in
+let targets term = match term with
+  | Return -> []
+  | Jump(target) -> [target]
+  | Branch(yes,no) -> [yes,no]
+end in
+let rec walk table pending seen = match pending with
+  | [] -> seen
+  | [index, ..tail] ->
+      if marked(seen,index + 1) then walk(table,tail,seen)
+      else
+        let block = lookup(table,index + 1) in
+        let next = push(block.calls,push(targets(block.term),tail)) in
+        walk(table,next,mark(seen,index + 1))
+end in
+let rec reverse xs acc = match xs with
+  | [] -> acc
+  | [x, ..tail] -> reverse(tail,[x, ..acc])
+end in
+let rec renumber count index ordinal seen acc =
+  if index == count then reverse(acc,[])
+  else if marked(seen,index + 1) then
+    renumber(count,index + 1,ordinal + 1,seen,[ordinal, ..acc])
+  else renumber(count,index + 1,ordinal,seen,[-1, ..acc])
+in
+fun input ->
+  let table = index_blocks(input.blocks,0,Vacant) in
+  renumber(input.count,0,0,walk(table,[0],Unseen),[])

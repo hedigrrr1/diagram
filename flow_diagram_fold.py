@@ -97,9 +97,11 @@ def _invoke(kernel, opcode, left, right):
 
 
 def fold(program: Program, compiler=None) -> Program:
-    """Apply Diagram-authored local folding, preserving register IDs."""
+    """Prune unreachable blocks and apply Diagram-authored local folding."""
     if not isinstance(program, Program):
         raise DiagramError('Diagram fold requires a checked flow program')
+    from flow_diagram_prune import prune
+    program = prune(program)
     rows = program.to_data()
     candidates = [block for block in rows['blocks']
                   if any(op[0] == 'const' and type(op[1]) in (int, bool) for op in block['ops']) and
@@ -112,6 +114,7 @@ def fold(program: Program, compiler=None) -> Program:
     with tempfile.TemporaryDirectory(prefix='diagram-fold-') as directory:
         kernel = _kernel_function(kernel_program, directory, compiler)
         attempts = 0
+        simplified_branch = False
         for block, result in zip(candidates, proposals):
             # This traversal checks proposals against the Python reference;
             # it does not choose which instructions to optimize.
@@ -156,4 +159,6 @@ def fold(program: Program, compiler=None) -> Program:
                         raise DiagramError('Diagram branch analysis disagrees with the Python reference')
                     block['end'] = (['jump', end[2], end[3]] if condition
                                     else ['jump', end[4], end[5]])
-    return Program.from_data(rows)
+                    simplified_branch = True
+    optimized = Program.from_data(rows)
+    return prune(optimized) if simplified_branch else optimized
