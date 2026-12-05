@@ -75,6 +75,26 @@ class FunctionalFlow(unittest.TestCase):
             'fun n -> if positive(n) then n else -n',
             range(-10, 11))
 
+    def test_scalar_match_order_and_bindings(self):
+        self.compare(
+            'fun n -> match n with 0 -> 11 | 1 -> 13 | x -> x + 2 end',
+            range(-5, 10))
+        self.compare(
+            'fun b -> match b with true -> 7 | false -> 9 end',
+            (True, False))
+        self.compare(
+            'fun n -> let x = n + 1 in '
+            'x + (match n with 0 -> x | x -> x * 2 end)',
+            range(-5, 10))
+        self.compare('fun n -> match () with () -> n + 0 end', range(-2, 3))
+        recursive = self.compare(
+            'let rec count n acc = match n with '
+            '0 -> acc | k -> count(k - 1, acc + 1) end in count',
+            ((n, 3) for n in range(12)))
+        self.assertEqual(recursive.run([5000, 1]), (5001,))
+        with self.assertRaisesRegex(DiagramError, 'catch-all'):
+            compile_unit(prepare('fun n -> match n with 0 -> 1 end'))
+
     def test_graph_call_inside_branch(self):
         path = ROOT / 'examples' / 'demo.cat'
         bump = ModuleLoader.for_file(path).cat(path)['bump']

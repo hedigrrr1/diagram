@@ -96,8 +96,82 @@ class Compiler:
         scalar_type(shape)
         return (expr,)
 
+    def match(self, expr, block, env, *, tail):
+        subject, *arms = expr.children
+        kind = scalar_type(subject.type)
+        patterns = expr.data
+        accepted = {'Int': (int,), 'Bool': (bool,), 'Unit': (type(None),)}
+        if kind not in accepted:
+            raise DiagramError('flow match requires Int, Bool or Unit input')
+        covered = set()
+        total = False
+        for index, pattern in enumerate(patterns):
+            tag = pattern[0]
+            if tag in ('wild', 'bind') or (tag == 'lit' and kind == 'Unit'):
+                total = True
+            elif tag == 'lit' and type(pattern[1]) in accepted[kind]:
+                covered.add(pattern[1])
+            else:
+                raise DiagramError('flow match supports scalar literals and catch-all bindings')
+            if total and index != len(patterns) - 1:
+                raise DiagramError('flow match has cases after a catch-all')
+        if not total and not (kind == 'Bool' and covered == {True, False}):
+            raise DiagramError('flow match needs a catch-all or exhaustive Boolean cases')
+
+        block, register, env = self.value(subject, block, env)
+        outer_names = tuple(env)
+        outer_types = [self.blocks[block]['types'][env[name]] for name in outer_names]
+        temporary = f'\0match{self.temporary}'
+        self.temporary += 1
+        env = {**env, temporary: register}
+        join = None if tail else self.new_block([*outer_types, scalar_type(expr.type)], self.current_result)
+
+        for index, (pattern, arm) in enumerate(zip(patterns, arms)):
+            names, regs, types = self.capture(block, env)
+            target = self.new_block(types, self.current_result)
+            is_last = index == len(patterns) - 1
+            unconditional = pattern[0] in ('wild', 'bind') or kind == 'Unit' or is_last
+            if unconditional:
+                self.blocks[block]['end'] = ['jump', target, regs]
+            else:
+                fallback = self.new_block(types, self.current_result)
+                if kind == 'Bool':
+                    condition = env[temporary]
+                    if pattern[1] is True:
+                        self.blocks[block]['end'] = ['branch', condition, target, regs, fallback, regs]
+                    else:
+                        self.blocks[block]['end'] = ['branch', condition, fallback, regs, target, regs]
+                else:
+                    literal = self.emit(block, 'const', pattern[1], result='Int')
+                    condition = self.emit(block, 'eq_int', env[temporary], literal, result='Bool')
+                    self.blocks[block]['end'] = ['branch', condition, target, regs, fallback, regs]
+            local = dict(zip(names, range(len(names))))
+            bound = pattern[1] if pattern[0] == 'bind' else None
+            saved = None
+            if bound is not None:
+                if bound in local:
+                    saved = f'\0saved{self.temporary}'
+                    self.temporary += 1
+                    local[saved] = local[bound]
+                local[bound] = local[temporary]
+            if tail:
+                self.tail(arm, target, local)
+            else:
+                finished, value, local = self.value(arm, target, local)
+                arguments = [local[saved] if name == bound and saved is not None else local[name]
+                             for name in outer_names]
+                self.blocks[finished]['end'] = ['jump', join, [*arguments, value]]
+            if not unconditional:
+                block, env = fallback, dict(zip(names, range(len(names))))
+
+        if tail:
+            return None
+        return join, len(outer_names), dict(zip(outer_names, range(len(outer_names))))
+
     def value(self, expr, block, env):
         op = expr.op
+        if op == 'match':
+            return self.match(expr, block, env, tail=False)
         if op == 'lit':
             reg = self.emit(block, 'const', expr.data, result=scalar_type(expr.type))
             return block, reg, env
@@ -174,6 +248,9 @@ class Compiler:
         raise DiagramError(f'flow compilation does not support {op}')
 
     def tail(self, expr, block, env):
+        if expr.op == 'match':
+            self.match(expr, block, env, tail=True)
+            return
         if expr.op == 'if':
             block, condition, env = self.value(expr.children[0], block, env)
             names, regs, types = self.capture(block, env)

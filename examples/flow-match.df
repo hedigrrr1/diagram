@@ -1,0 +1,5 @@
+// A scalar match lowered to ordered typed branches and a tail jump.
+let rec count n acc = match n with
+  | 0 -> acc
+  | remaining -> count(remaining - 1, acc + 1)
+end in count

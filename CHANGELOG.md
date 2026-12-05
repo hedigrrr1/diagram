@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha13
+
+- Lower ordered scalar `match` arms into typed flow branches, preserving the evaluated scrutinee, lexical bindings and earlier argument values.
+- Support integer literal cases with a catch-all, exhaustive Boolean literal cases, and Unit matches in value and tail positions.
+- Add a tail-recursive match example and interpreter/functional VM/flow comparisons.
+
 ## 3.10.0-alpha12
 
 - Inline pure scalar `.cat` graphs with direct pair input expressions into functional flow blocks, preserving port order and argument evaluation across branches.
