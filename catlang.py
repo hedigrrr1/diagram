@@ -172,6 +172,10 @@ def main(argv=None):
         a.add_argument('source')
         if cmd=='flow-run':
             a.add_argument('--args',default='[]'); a.add_argument('--fuel',type=int,default=100000)
+    a=subs.add_parser('flow-native-build',help='build a standalone Int/Bool executable from .df, .cat or flow JSON')
+    a.add_argument('source'); a.add_argument('output')
+    a.add_argument('--name',help='definition to compile from a .cat source')
+    a.add_argument('--cc',help='trusted C compiler executable')
     a=subs.add_parser('rewrite-search',help='bounded search using independently checked user rules')
     a.add_argument('source'); a.add_argument('name'); a.add_argument('rules')
     a.add_argument('--rule-source',help='optional separate .cat file containing rule diagrams')
@@ -490,6 +494,22 @@ def main(argv=None):
             else:
                 raise DiagramError('flow-build expects a .df or .cat source')
             show(program.to_data()); return 0
+        if args.command=='flow-native-build':
+            from flow_native import build_executable
+            if args.source.endswith('.df'):
+                from flow_functional import compile_unit
+                program=compile_unit(ModuleLoader.for_file(args.source).functional(args.source))
+            elif args.source.endswith('.cat'):
+                if not args.name: raise DiagramError('a .cat native flow build needs --name')
+                from flow_graph import compile_graph
+                diagrams=compile_file(args.source)
+                if args.name not in diagrams: raise DiagramError(f'unknown diagram {args.name}')
+                program=compile_graph(diagrams[args.name])
+            else:
+                from flow_ir import Program
+                program=Program.loads(DiskPath(args.source).read_bytes())
+            print(build_executable(program,args.output,args.cc))
+            return 0
         if args.command in ('flow-check','flow-run'):
             from flow_ir import Program
             program=Program.loads(DiskPath(args.source).read_bytes())

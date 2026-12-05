@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha18
+
+- Add `flow-native-build` to compile checked `Int`/`Bool` flow programs to standalone host executables through generated C and a trusted host C compiler.
+- Implement checked 64-bit arithmetic, branches, multi-output returns, calls, tail jumps, bounded fuel and explicit native errors without a Python runtime dependency.
+- Compare standalone output with the Python flow reference for recursion, Boolean results, negative division and modulo; reject unsupported types and out-of-range constants.
+
 ## 3.10.0-alpha17
 
 - Compile top-level monomorphic scalar bindings and ordinary nonrecursive helper functions in `.df` flow programs.
