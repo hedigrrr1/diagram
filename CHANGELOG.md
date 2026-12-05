@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.0-alpha6
+
+- Preserve effect summaries through immutable record updates and record/pair destructuring.
+- Replace the summary of an updated field with its new value's summary, and cover both disjoint and conflicting update cases in regression tests.
+
 ## 3.10.0-alpha5
 
 - Preserve plan-effect summaries on exported record fields across functional module imports and projections.

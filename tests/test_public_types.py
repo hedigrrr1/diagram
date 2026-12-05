@@ -62,6 +62,14 @@ class PublicTypes(unittest.TestCase):
         with self.assertRaisesRegex(DiagramError, 'static tensor interference'):
             prepare('let choose b = if b then left else right in tensor_plan(choose(true),left)',
                     plans)
+        with self.assertRaisesRegex(DiagramError, 'static tensor interference'):
+            prepare('let {left=a,..}={left=left,right=right} in tensor_plan(a,left)',plans)
+        with self.assertRaisesRegex(DiagramError, 'static tensor interference'):
+            prepare('let pair=(left,right) in let (a,b)=pair in tensor_plan(a,left)',plans)
+        prepare('let {left=a,..}={left=left,right=right} in tensor_plan(a,right)',plans)
+        prepare('let bundle={plan=left} in let changed={bundle with plan=right} in tensor_plan(changed.plan,left)',plans)
+        with self.assertRaisesRegex(DiagramError, 'static tensor interference'):
+            prepare('let bundle={plan=left} in let changed={bundle with plan=right} in tensor_plan(changed.plan,right)',plans)
         for engine in ('vm','interpreter'):
             self.assertEqual(evaluate(prepare('let add x y=true in (add(1,2),1+2)'),engine=engine),(True,3))
 

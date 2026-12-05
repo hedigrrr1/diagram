@@ -230,15 +230,26 @@ class Infer:
             return t
         if tag == 'update':
             base = self.infer(e[1], env, ctors)
+            summary = self.plan_info.get(id(e[1]))
+            fields = dict(summary.values) if isinstance(summary, plan_effects.Fields) else {}
             for key, expr in e[2]:
                 self.unify(self.select(base, key), self.infer(expr, env, ctors))
+                fields[key] = self.plan_info.get(id(expr))
+            if isinstance(summary, plan_effects.Fields) or any(fields.values()):
+                self.plan_info[id(e)] = plan_effects.Fields(tuple(sorted(fields.items())))
             return self.apply(base)
         if tag == 'annotate':
             t = self.annotation(e[2])
             self.unify(t, self.infer(e[1], env, ctors))
             self.plan_info[id(e)] = self.plan_info.get(id(e[1]))
             return self.apply(t)
-        if tag=='pair': return pair(self.infer(e[1],env,ctors),self.infer(e[2],env,ctors))
+        if tag=='pair':
+            left = self.infer(e[1], env, ctors)
+            right = self.infer(e[2], env, ctors)
+            left_info, right_info = self.plan_info.get(id(e[1])), self.plan_info.get(id(e[2]))
+            if left_info is not None or right_info is not None:
+                self.plan_info[id(e)] = plan_effects.Parts(left_info, right_info)
+            return pair(left, right)
         if tag=='lam':
             x = self.annotation(e[3]) if len(e)==4 else self.fresh()
             param = object()
@@ -274,6 +285,7 @@ class Infer:
             bindings = {}
             self.pattern(pattern, self.infer(rhs, env, ctors), bindings, ctors)
             schemes = {n: self.generalize(env, t) for n, t in bindings.items()}
+            self.bind_pattern_effects(pattern, self.plan_info.get(id(rhs)), schemes)
             return self.infer(body, {**env, **schemes}, ctors)
         if tag=='let':
             _,name,rhs,body,rec=e
@@ -334,6 +346,19 @@ class Infer:
                 a,b=self.fresh(),self.fresh(); self.unify(ct,arrow(a,b)); self.pattern(sub,a,bindings,ctors); ct=self.apply(b)
             self.unify(t,ct); return
         raise AssertionError(tag)
+
+    def bind_pattern_effects(self, pattern, info, schemes):
+        tag = pattern[0]
+        if tag == 'bind':
+            if info is not None:
+                schemes[pattern[1]] = Scheme(schemes[pattern[1]].vars,
+                                             schemes[pattern[1]].type, info)
+        elif tag == 'record' and isinstance(info, plan_effects.Fields):
+            for label, child in pattern[1]:
+                self.bind_pattern_effects(child, info.get(label), schemes)
+        elif tag == 'pair' and isinstance(info, plan_effects.Parts):
+            self.bind_pattern_effects(pattern[1], info.left, schemes)
+            self.bind_pattern_effects(pattern[2], info.right, schemes)
 
 
 def pretty(t):

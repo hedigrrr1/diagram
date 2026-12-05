@@ -35,6 +35,12 @@ class Fields:
         return dict(self.values).get(name)
 
 
+@dataclass(frozen=True)
+class Parts:
+    left: object
+    right: object
+
+
 def parallel(left, right, pending):
     if isinstance(left, Footprint) and isinstance(right, Footprint):
         if left.conflicts(right):
@@ -64,6 +70,8 @@ def join(left, right):
         a, b = dict(left.values), dict(right.values)
         if a.keys() == b.keys():
             return Fields(tuple((name, join(a[name], b[name])) for name in sorted(a)))
+    if isinstance(left, Parts) and isinstance(right, Parts):
+        return Parts(join(left.left, right.left), join(left.right, right.right))
     if left == right:
         return left
     if left is None and right is None:
@@ -115,5 +123,7 @@ def describe(info):
                     'result': term(x.result)}
         if isinstance(x, Fields):
             return {key: term(value) for key, value in x.values}
+        if isinstance(x, Parts):
+            return [term(x.left), term(x.right)]
         return params.get(x, 'unknown')
     return term(info)
