@@ -261,6 +261,10 @@ def reference_operation(op, register):
                       f'        if ({dest}.n && (({dest}.n < 0) != ({right} < 0))) {dest}.n += {right};']
     elif tag == 'not':
         rows.append(f'        Value {dest} = {{.n=!r{op[1]}.n}};')
+    elif tag == 'eq_text':
+        left, right = f'r{op[1]}', f'r{op[2]}'
+        rows.append(f'        Value {dest} = {{.n={left}.len == {right}.len && '
+                    f'(!{left}.len || !memcmp({left}.s, {right}.s, {left}.len))}};')
     elif tag in ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int'):
         cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
                'gt_int': '>', 'ge_int': '>='}[tag]

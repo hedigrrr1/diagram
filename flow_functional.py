@@ -106,9 +106,10 @@ class Compiler:
         subject, *arms = expr.children
         kind = scalar_type(subject.type)
         patterns = expr.data
-        accepted = {'Int': (int,), 'Bool': (bool,), 'Unit': (type(None),)}
+        accepted = {'Int': (int,), 'Bool': (bool,), 'Unit': (type(None),),
+                    'Text': (str,)}
         if kind not in accepted:
-            raise DiagramError('flow match requires Int, Bool or Unit input')
+            raise DiagramError('flow match requires Int, Bool, Unit or Text input')
         covered = set()
         total = False
         for index, pattern in enumerate(patterns):
@@ -148,8 +149,9 @@ class Compiler:
                     else:
                         self.blocks[block]['end'] = ['branch', condition, fallback, regs, target, regs]
                 else:
-                    literal = self.emit(block, 'const', pattern[1], result='Int')
-                    condition = self.emit(block, 'eq_int', env[temporary], literal, result='Bool')
+                    literal = self.emit(block, 'const', pattern[1], result=kind)
+                    equality = 'eq_text' if kind == 'Text' else 'eq_int'
+                    condition = self.emit(block, equality, env[temporary], literal, result='Bool')
                     self.blocks[block]['end'] = ['branch', condition, target, regs, fallback, regs]
             local = dict(zip(names, range(len(names))))
             bound = pattern[1] if pattern[0] == 'bind' else None
@@ -248,7 +250,7 @@ class Compiler:
             if primitive not in {'add', 'sub', 'mul', 'neg', 'not', 'eq_int',
                                  'lt_int', 'le_int', 'gt_int', 'ge_int',
                                  'div_int', 'mod_int', 'upper', 'reverse',
-                                 'concat', 'length', 'to_text'}:
+                                 'concat', 'length', 'to_text', 'eq_text'}:
                 raise DiagramError(f'flow compilation does not support call {name}')
             block, regs, env = self.arguments(args, block, env)
             reg = self.emit(block, primitive, *regs, result=scalar_type(expr.type))

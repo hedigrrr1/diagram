@@ -853,6 +853,7 @@ def setup(decls, diagrams, *, public_names=None, interfaces=None):
     mono('upper',arrow(TEXT,TEXT),Builtin(str.upper,1))
     mono('reverse',arrow(TEXT,TEXT),Builtin(lambda value:value[::-1],1))
     mono('concat',arrows(TEXT,TEXT,TEXT),Builtin(lambda left,right:left+right,2))
+    mono('eq_text',arrows(TEXT,TEXT,BOOL),Builtin(lambda left,right:left==right,2))
     mono('length',arrow(TEXT,INT),Builtin(len,1))
     mono('to_text',arrow(INT,TEXT),Builtin(decimal_text,1))
     for op in ('add','sub','mul','neg','not','eq_int','lt_int','le_int','gt_int','ge_int','div_int','mod_int','concat'):

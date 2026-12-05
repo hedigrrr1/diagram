@@ -31,6 +31,7 @@ def _operations():
     for name, domain, result in (
         ('neg', ('Int',), 'Int'), ('sub', ('Int', 'Int'), 'Int'),
         ('div_int', ('Int', 'Int'), 'Int'), ('mod_int', ('Int', 'Int'), 'Int'),
+        ('eq_text', ('Text', 'Text'), 'Bool'),
         *((name, ('Int', 'Int'), 'Bool') for name in
           ('eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int')),
     ):

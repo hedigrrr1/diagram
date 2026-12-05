@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha34
+
+- Add typed `eq_text : Text -> Text -> Bool` to functional source and checked flow, with exact UTF-8 equality in standalone executables.
+- Lower Text literal patterns with a catch-all to checked branches and native code; compare Diagram-generated equality C with the Python reference.
+- Exercise interpreter, VM, flow and native parity, Unicode and empty Text, embedded NUL constants, ill-typed operations and false generated C.
+
 ## 3.10.0-alpha33
 
 - Run Diagram-authored typed CLI argument and result C emission through a native helper for both scalar and Text-capable flow programs.

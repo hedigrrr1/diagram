@@ -1,0 +1,5 @@
+fun s -> match s with
+  | "é" -> "accent"
+  | "" -> "empty"
+  | _ -> "other"
+end
