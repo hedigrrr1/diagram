@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha38
+
+- Join whole pair and record values selected by `match` through typed scalar block edges, aligning record fields by name.
+- Support Int, Bool, Unit and Text scalar match subjects, nested aggregates, mixed fields and shadowed bindings within the existing native flow subset.
+- Compare interpreter, functional VM, flow and standalone execution, including a failure confined to the selected arm.
+
 ## 3.10.0-alpha37
 
 - Join whole pair and record values selected by `if` through typed scalar block parameters, aligning record fields by name even when arms construct them in different orders.

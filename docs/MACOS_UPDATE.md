@@ -1,4 +1,4 @@
-# Update Diagram to 3.10.0-alpha37 on macOS
+# Update Diagram to 3.10.0-alpha38 on macOS
 
 The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
@@ -11,7 +11,7 @@ git pull --ff-only origin main
 python3.12 catlang.py --version
 ```
 
-The version command prints `diagram-language 3.10.0-alpha37`. If the checkout has local edits, save or commit them before pulling.
+The version command prints `diagram-language 3.10.0-alpha38`. If the checkout has local edits, save or commit them before pulling.
 
 ## Build and run a standalone program
 
@@ -101,6 +101,16 @@ python3.12 catlang.py flow-native-build examples/aggregate-choice-flow.df /tmp/d
 
 The results are `{"values":[-5]}` and `{"values":[13]}`. See [aggregate choices](ALPHA37_AGGREGATE_CHOICE.md) for branch and field-order semantics.
 
+Whole pairs and records selected by `match` also cross native flow joins:
+
+```sh
+python3.12 catlang.py flow-native-build examples/aggregate-match-flow.df /tmp/diagram-aggregate-match
+/tmp/diagram-aggregate-match 0
+/tmp/diagram-aggregate-match 3
+```
+
+The results are `{"values":[3]}` and `{"values":[13]}`. See [aggregate matching](ALPHA38_AGGREGATE_MATCH.md) for supported patterns and field-order semantics.
+
 The generated CLI parsing and JSON result statements now also come from Diagram source. The [interface code generation guide](ALPHA27_DIAGRAM_IO_CODEGEN.md) describes the Python reference checks and remaining build-time stages.
 
 The generated C scaffold, block case setup, fuel checks and process entry point now also come from Diagram source. See the [scaffold guide](ALPHA28_DIAGRAM_SCAFFOLD.md) for the remaining Python build-time work.
@@ -164,12 +174,12 @@ python3.12 catlang.py flow-native-build /tmp/diagram-branch.flow.json /tmp/diagr
 
 ## Install from the release ZIP
 
-The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha37.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha38.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-mkdir -p diagram-alpha37-zip
-unzip -q diagram-github-v3.10.0-alpha37.zip -d diagram-alpha37-zip
-cd diagram-alpha37-zip/diagram
+mkdir -p diagram-alpha38-zip
+unzip -q diagram-github-v3.10.0-alpha38.zip -d diagram-alpha38-zip
+cd diagram-alpha38-zip/diagram
 python3.12 catlang.py --version
 ```

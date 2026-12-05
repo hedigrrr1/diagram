@@ -1,0 +1,6 @@
+fun n ->
+  let result = match n with
+    0 -> {left=n+1, right=n+2}
+  | _ -> {right=n+4, left=n+3}
+  end in
+  result.left + result.right

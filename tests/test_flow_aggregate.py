@@ -27,7 +27,9 @@ class AggregateFlow(unittest.TestCase):
                 binary = build_executable(flow, Path(directory) / 'aggregate')
                 for arguments in samples:
                     expected = flow.run(list(arguments))[0]
-                    result = subprocess.run([binary, *map(str, arguments)],
+                    native_args = [str(arg).lower() if isinstance(arg, bool) else str(arg)
+                                   for arg in arguments]
+                    result = subprocess.run([binary, *native_args],
                                             capture_output=True, text=True, check=True)
                     self.assertEqual(json.loads(result.stdout)['values'], [expected])
         return flow
@@ -149,6 +151,50 @@ class AggregateFlow(unittest.TestCase):
                 binary = build_executable(flow, Path(directory) / 'branch')
                 ok = subprocess.run([binary, '-1'], capture_output=True, text=True,
                                     check=True)
+                self.assertEqual(json.loads(ok.stdout)['values'], [1])
+                failure = subprocess.run([binary, '1'], capture_output=True, text=True)
+                self.assertEqual(failure.returncode, 3)
+                self.assertIn('division by zero', failure.stderr)
+
+    def test_whole_aggregate_match_joins(self):
+        self.compare('fun n -> let p=match n with 0 -> (n+1,n+2) '
+                     '| _ -> (n+3,n+4) end in fst(p)+snd(p)',
+                     [(0,), (4,), (-3,)])
+        self.compare('fun b -> let p=match b with true -> (1,2) '
+                     '| false -> (3,4) end in fst(p)+snd(p)',
+                     [(True,), (False,)])
+        self.compare('fun n -> let r=match n with 0 -> {x=n+1,y=n+2} '
+                     '| _ -> {y=n+4,x=n+3} end in r.x+r.y',
+                     [(0,), (4,), (-3,)])
+
+    def test_aggregate_match_nested_text_and_shadowing(self):
+        self.compare('fun s -> let r=match s with "go" -> '
+                     '{x=1,y="yes"} | _ -> {y="no",x=2} end in '
+                     'r.y ++ to_text(r.x)', [('go',), ('hey',), ('',)])
+        self.compare('fun n -> let r=match n with 0 -> '
+                     '{p=(n,n+1),tag="yes"} | _ -> '
+                     '{tag="no",p=(n+2,n+3)} end in '
+                     'fst(r.p)+length(r.tag)', [(0,), (4,), (-3,)])
+        self.compare('fun n -> let p=(n,n+1) in let q=match n with '
+                     '0 -> p | p -> (p,p+1) end in '
+                     'fst(q)+snd(q)+fst(p)', [(0,), (4,), (-3,)])
+
+    def test_aggregate_match_only_selected_arm_runs(self):
+        source = ('fun n -> let p=match n with 0 -> (1,2) '
+                  '| _ -> (1/0,3) end in fst(p)')
+        unit = prepare(source)
+        flow = compile_unit(unit)
+        for engine in ('interpreter', 'vm'):
+            self.assertEqual(encode(evaluate(with_arguments(unit, [0]), engine=engine)), 1)
+            with self.assertRaisesRegex(DiagramError, 'division by zero'):
+                evaluate(with_arguments(unit, [1]), engine=engine)
+        self.assertEqual(flow.run([0]), (1,))
+        with self.assertRaisesRegex(DiagramError, 'division by zero'):
+            flow.run([1])
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'match')
+                ok = subprocess.run([binary, '0'], capture_output=True, text=True, check=True)
                 self.assertEqual(json.loads(ok.stdout)['values'], [1])
                 failure = subprocess.run([binary, '1'], capture_output=True, text=True)
                 self.assertEqual(failure.returncode, 3)

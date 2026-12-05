@@ -270,19 +270,9 @@ class Compiler:
             outcomes = [self.aggregate_value(arm, target, dict(base_local))
                         for target, arm in ((then_block, expr.children[1]),
                                             (else_block, expr.children[2]))]
-            template = outcomes[0][1]
-            result_types = [self.blocks[outcomes[0][0]]['types'][ref]
-                            for ref in shape_refs(template)]
-            for finished, shape, _ in outcomes[1:]:
-                refs = shape_refs(shape, template)
-                if [self.blocks[finished]['types'][ref] for ref in refs] != result_types:
-                    raise DiagramError('native flow aggregate branch type mismatch')
-            join = self.new_block([*types, *result_types], self.current_result)
-            for finished, shape, arm_env in outcomes:
-                self.blocks[finished]['end'] = ['jump', join,
-                    [*self.capture_values(arm_env, names), *shape_refs(shape, template)]]
-            positions = iter(range(len(types), len(types) + len(result_types)))
-            return join, map_shape(template, lambda _: next(positions)), base_local
+            return self.join_aggregate(outcomes, names, types, base_local)
+        if expr.op == 'match' and aggregate_type(expr.type):
+            return self.match(expr, block, env, tail=False, aggregate=True)
         try:
             scalar_type(expr.type)
         except DiagramError as error:
@@ -309,7 +299,22 @@ class Compiler:
         else:
             raise DiagramError('native flow structural binding shape mismatch')
 
-    def match(self, expr, block, env, *, tail):
+    def join_aggregate(self, outcomes, names, types, base_local):
+        template = outcomes[0][1]
+        result_types = [self.blocks[outcomes[0][0]]['types'][ref]
+                        for ref in shape_refs(template)]
+        for finished, shape, _ in outcomes[1:]:
+            refs = shape_refs(shape, template)
+            if [self.blocks[finished]['types'][ref] for ref in refs] != result_types:
+                raise DiagramError('native flow aggregate branch type mismatch')
+        join = self.new_block([*types, *result_types], self.current_result)
+        for finished, shape, arm_env in outcomes:
+            self.blocks[finished]['end'] = ['jump', join,
+                [*self.capture_values(arm_env, names), *shape_refs(shape, template)]]
+        positions = iter(range(len(types), len(types) + len(result_types)))
+        return join, map_shape(template, lambda _: next(positions)), base_local
+
+    def match(self, expr, block, env, *, tail, aggregate=False):
         subject, *arms = expr.children
         kind = scalar_type(subject.type)
         patterns = expr.data
@@ -337,7 +342,9 @@ class Compiler:
         temporary = f'\0match{self.temporary}'
         self.temporary += 1
         env = {**env, temporary: register}
-        join = None if tail else self.new_block([*outer_types, scalar_type(expr.type)], self.current_result)
+        join = None if tail or aggregate else self.new_block(
+            [*outer_types, scalar_type(expr.type)], self.current_result)
+        outcomes = []
 
         for index, (pattern, arm) in enumerate(zip(patterns, arms)):
             names, regs, types, base_local = self.capture(block, env)
@@ -371,17 +378,25 @@ class Compiler:
             if tail:
                 self.tail(arm, target, local)
             else:
-                finished, value, local = self.value(arm, target, local)
+                if aggregate:
+                    finished, value, local = self.aggregate_value(arm, target, local)
+                else:
+                    finished, value, local = self.value(arm, target, local)
                 original = dict(local)
                 if saved is not None:
                     original[bound] = local[saved]
-                arguments = self.capture_values(original, outer_names)
-                self.blocks[finished]['end'] = ['jump', join, [*arguments, value]]
+                if aggregate:
+                    outcomes.append((finished, value, original))
+                else:
+                    arguments = self.capture_values(original, outer_names)
+                    self.blocks[finished]['end'] = ['jump', join, [*arguments, value]]
             if not unconditional:
                 block, env = fallback, base_local
 
         if tail:
             return None
+        if aggregate:
+            return self.join_aggregate(outcomes, outer_names, outer_types, outer_local)
         return join, len(outer_types), outer_local
 
     def value(self, expr, block, env):
