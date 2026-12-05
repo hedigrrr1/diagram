@@ -1,8 +1,10 @@
 """Diagram-authored native C scaffold and independent reference validation."""
 from hashlib import sha256
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,6 +14,7 @@ from flow_diagram_codegen import emit_case, emit_scaffold
 from flow_ir import Program
 from flow_native import build_executable, emit_c
 from flow_scaffold_reference import reference_case, reference_scaffold
+from flow_native_bootstrap import _helper, case_fragment
 
 
 def identity(typ):
@@ -45,11 +48,47 @@ class DiagramScaffold(unittest.TestCase):
                     self.assertEqual(registers, reference_case(mode, 7, 0, count)['regs'])
 
     def test_false_case_declaration_is_rejected(self):
-        false = reference_case(False, 0, 0, 1)
-        false['regs'][0] = '        int64_t r0 = 0;'
-        with patch('flow_diagram_codegen.encode', return_value=false):
+        with patch('flow_native_bootstrap.case_fragment',
+                   return_value='      case 0: {\n        int64_t r0 = 0;'):
             with self.assertRaisesRegex(DiagramError, 'case disagrees'):
                 emit_case(False, 0, 1)
+
+    def test_case_vm_fallback_matches_reference(self):
+        with patch('flow_native_bootstrap.case_fragment', return_value=None):
+            opener, registers = emit_case(True, 2, 3)
+        self.assertEqual([opener, *registers],
+                         ['      case 2: {', *reference_case(True, 2, 0, 3)['regs']])
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_native_case_helper_and_reproducible_bootstrap_c(self):
+        root = Path(__file__).resolve().parents[1]
+        with patch('flow_native_bootstrap.case_fragment', wraps=case_fragment) as native:
+            self.assertEqual(emit_case(False, 5, 2)[0], '      case 5: {')
+            self.assertGreater(native.call_count, 0)
+        generated = subprocess.run(
+            [sys.executable, str(root / 'catlang.py'), 'flow-native-c',
+             str(root / 'compiler' / 'emit_case.df'), '--no-diagram-fold'],
+            capture_output=True, text=True, check=True).stdout
+        self.assertEqual(generated, (root / 'bootstrap' / 'emit_case.c').read_text())
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_stale_bootstrap_digest_is_rejected(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / 'bootstrap' / 'emit_case.c').read_text()
+        digest = re.search(r'diagram_digest = "([0-9a-f]{64})"', source).group(1)
+        with tempfile.TemporaryDirectory() as directory:
+            altered = Path(directory) / 'stale.c'
+            altered.write_text(source.replace(digest, '0' * 64))
+            current = _helper()
+            if current is not None:
+                current[0].cleanup()
+            _helper.cache_clear()
+            try:
+                with patch('flow_native_bootstrap.BOOTSTRAP', altered):
+                    with self.assertRaisesRegex(DiagramError, 'does not match Diagram source'):
+                        case_fragment(0, 0, 0, 1)
+            finally:
+                _helper.cache_clear()
 
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_both_modes_run_and_report_digest_and_input_errors(self):

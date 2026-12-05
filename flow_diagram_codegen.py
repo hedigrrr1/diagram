@@ -124,17 +124,23 @@ def emit_scaffold(value_mode, width, out_width, digest, param_count, memory_limi
 
 def emit_case(value_mode, block, count):
     """Emit and check a block opening and its parameter register declarations."""
+    from flow_native_bootstrap import case_fragment
     from flow_scaffold_reference import reference_case
     opener = None
     registers = []
     for start in range(0, max(1, count), BATCH):
         size = min(BATCH, count - start)
-        spec = {'value_mode': value_mode, 'block': block, 'start': start, 'count': size}
-        emitted = encode(evaluate(with_arguments(_unit(CASE_SOURCE), [spec]), fuel=1_000_000))
-        if emitted != reference_case(**spec):
+        argument = [int(value_mode), block, start, size]
+        fragment = case_fragment(*argument)
+        if fragment is None:
+            fragment = encode(evaluate(with_arguments(_unit(CASE_SOURCE), argument),
+                                       fuel=1_000_000, engine='vm'))
+        expected = reference_case(value_mode, block, start, size)
+        if type(fragment) is not str or fragment.split('\n') != [expected['open'], *expected['regs']]:
             raise DiagramError('Diagram native case disagrees with Python reference')
-        if opener is not None and emitted['open'] != opener:
+        actual = fragment.split('\n')
+        if opener is not None and actual[0] != opener:
             raise DiagramError('Diagram native case opening changed between batches')
-        opener = emitted['open']
-        registers.extend(emitted['regs'])
+        opener = actual[0]
+        registers.extend(actual[1:])
     return opener, registers

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha31
+
+- Compile `compiler/emit_case.df` to a checked-in portable C bootstrap artifact and run it as a native compiler helper for block case generation.
+- Check the helper's flow digest against current Diagram source and every emitted fragment against the Python reference; retain a functional VM fallback when no C compiler is available.
+- Test deterministic bootstrap regeneration, stale artifact rejection, native helper execution and mixed scalar/Text builds.
+
 ## 3.10.0-alpha30
 
 - Add a Diagram-authored reachability pass over checked calls, jumps and branches, with stable block renumbering and independent Python validation.

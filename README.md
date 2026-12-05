@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha30 adds [Diagram-authored reachability](compiler/reachable.df) to remove unreachable flow blocks before folding and dead branch arms after checked simplification. Python verifies the block map and validates the compacted artifact. Constant analysis and native C generation also come from Diagram source. Standalone executables run without Python; the compiler frontend and functional VM are still Python build-time components. See the [reachability guide](docs/ALPHA30_REACHABILITY.md) and [full-block analysis guide](docs/ALPHA29_FULL_BLOCK_ANALYSIS.md).
+Version 3.10.0-alpha31 runs one Diagram-authored compiler stage as a [native helper](docs/ALPHA31_NATIVE_COMPILER_HELPER.md): checked-in C generated from `compiler/emit_case.df` emits block case declarations during later builds. The helper's digest and output are checked against the current Diagram source and Python reference. Diagram source also drives reachability, constant analysis and the other native C emission stages. Standalone executables run without Python; the compiler frontend and remaining functional VM stages still use Python at build time.
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 
