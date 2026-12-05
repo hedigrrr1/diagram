@@ -92,8 +92,8 @@ class FunctionalFlow(unittest.TestCase):
             'let step = 2 in let rec loop n acc = '
             'if n <= 0 then acc else loop(n - 1, acc + step) in loop',
             ((n, acc) for n in range(12) for acc in (-2, 5)))
-        with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
-            compile_unit(prepare('let pair = (1, 2) in fun n -> n + fst(pair)'))
+        self.compare('let pair = (1, 2) in fun n -> n + fst(pair)',
+                     range(-4, 7))
 
     def test_scalar_match_order_and_bindings(self):
         self.compare(

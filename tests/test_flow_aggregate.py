@@ -82,10 +82,39 @@ class AggregateFlow(unittest.TestCase):
                 self.assertEqual(result.returncode, 3)
                 self.assertIn('division by zero', result.stderr)
 
-    def test_aggregate_variable_still_requires_runtime_representation(self):
+    def test_local_aggregate_alias_and_projection(self):
         source = 'fun n -> let pair = (n,n+1) in let (a,b) = pair in a+b'
-        with self.assertRaisesRegex(DiagramError, 'does not support pair'):
-            compile_unit(prepare(source))
+        self.compare(source, [(0,), (4,), (-7,)])
+        self.compare('fun n -> let r={x=n+1,y=n+2} in '
+                     'if n<0 then r.x else r.y', [(-4,), (0,), (7,)])
+        self.compare('fun n -> let p=(n,n+1) in fst(p)+snd(p)',
+                     [(0,), (4,), (-7,)])
+
+    def test_nested_aliases_and_top_level_capture(self):
+        self.compare('fun n -> let (p,z)=((n,n+1),n+2) in '
+                     'fst(p)+snd(p)+z', [(0,), (4,), (-7,)])
+        self.compare('fun n -> let p=(n,n+1) in let q=(p,n+2) in '
+                     'fst(fst(q))+snd(fst(q))+snd(q)', [(0,), (4,), (-7,)])
+        self.compare('fun n -> let r={inner={x=n+1,y=n+2},z=n+3} in '
+                     'let {x,y}=r.inner in x+y+r.z', [(0,), (4,), (-7,)])
+        self.compare('let {x,y}={x=4,y=5} in fun n -> n+x+y',
+                     [(0,), (3,), (-7,)])
+        self.compare('let pair=(4,5) in fun n -> '
+                     'let (x,y)=pair in n+x+y', [(0,), (3,), (-7,)])
+
+    def test_aggregate_across_nontail_match_and_shadow(self):
+        self.compare('fun n -> let r={a=n+5,b=if n<0 then -n else n} '
+                     'in r.a+r.b', [(0,), (4,), (-7,)])
+        self.compare('fun n -> let p=(n,n+1) in '
+                     'let z=match n with 0 -> fst(p) | _ -> snd(p) end in '
+                     'fst(p)+z', [(0,), (4,), (-7,)])
+        self.compare('fun n -> let p=(n,n+1) in '
+                     'let z=let p=(n+2,n+3) in fst(p) in fst(p)+z',
+                     [(0,), (4,), (-7,)])
+
+    def test_aggregate_result_still_needs_runtime_representation(self):
+        with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
+            compile_unit(prepare('fun n -> let pair=(n,n+1) in pair'))
 
 
 if __name__ == '__main__':

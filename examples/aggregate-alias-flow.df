@@ -1,0 +1,5 @@
+let {offset, scale} = {offset=3, scale=2} in
+fun x ->
+  let pair = (x + offset, x * scale) in
+  let record = {first=fst(pair), second=snd(pair)} in
+  if x < 0 then record.first else record.second

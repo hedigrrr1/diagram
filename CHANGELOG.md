@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha36
+
+- Keep local and top-level pair and record aliases as compile-time maps of scalar flow registers, with later destructuring, field paths and `fst`/`snd` projection.
+- Carry aggregate fields through checked `if` and `match` edges, including non-tail joins, nested aliases and lexical shadowing.
+- Compare interpreter, functional VM, checked flow and standalone execution; keep aggregate return values and general aggregate parameters outside the native flow subset.
+
 ## 3.10.0-alpha35
 
 - Lower direct pair and record constructions in structural `let` patterns to scalar flow registers, including nested and open patterns, Text fields and lexical shadowing.

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from core import DiagramError
 from flow_ir import OPS, Program, SCALARS, VALUE_TYPES
-from functional import Morphism, Ty
+from functional import Morphism, RecordType, Ty
 from flow_graph import inline_graph
 
 
@@ -11,6 +11,34 @@ def scalar_type(typ):
     if isinstance(typ, Ty) and typ.name in SCALARS and not typ.args:
         return typ.name
     raise DiagramError('flow compilation requires monomorphic scalar types')
+
+
+def aggregate_type(typ):
+    return (isinstance(typ, RecordType) or
+            isinstance(typ, Ty) and typ.name == 'Pair' and len(typ.args) == 2)
+
+
+def map_shape(shape, leaf):
+    if shape[0] == 'leaf':
+        return ('leaf', leaf(shape[1]))
+    if shape[0] == 'pair':
+        return ('pair', map_shape(shape[1], leaf), map_shape(shape[2], leaf))
+    if shape[0] == 'record':
+        return ('record', {name: map_shape(part, leaf)
+                           for name, part in shape[1].items()})
+    raise DiagramError('invalid compiler aggregate shape')
+
+
+def pattern_names(pattern):
+    if pattern[0] == 'bind':
+        return (pattern[1],)
+    if pattern[0] == 'wild':
+        return ()
+    if pattern[0] == 'pair':
+        return pattern_names(pattern[1]) + pattern_names(pattern[2])
+    if pattern[0] == 'record':
+        return tuple(name for _, part in pattern[1] for name in pattern_names(part))
+    raise DiagramError('native flow requires a structural binding pattern')
 
 
 def function_parts(expr):
@@ -62,9 +90,48 @@ class Compiler:
 
     def capture(self, block, env):
         names = tuple(env)
-        regs = [env[name] for name in names]
+        regs = []
+        local = {}
+        for name in names:
+            value = env[name]
+            if type(value) is int:
+                local[name] = len(regs)
+                regs.append(value)
+            else:
+                def capture_leaf(register):
+                    index = len(regs)
+                    regs.append(register)
+                    return index
+                local[name] = map_shape(value, capture_leaf)
         types = [self.blocks[block]['types'][reg] for reg in regs]
-        return names, regs, types
+        return names, regs, types, local
+
+    def capture_values(self, env, names):
+        regs = []
+        def add(register):
+            regs.append(register)
+            return register
+        for name in names:
+            value = env[name]
+            if type(value) is int:
+                regs.append(value)
+            else:
+                map_shape(value, add)
+        return regs
+
+    def local_path(self, name, env):
+        parts = name.split('.')
+        for count in range(1, len(parts) + 1):
+            prefix = '.'.join(parts[:count])
+            if prefix not in env:
+                continue
+            value = env[prefix]
+            for label in parts[count:]:
+                if type(value) is not tuple or value[0] != 'record' or label not in value[1]:
+                    raise DiagramError(f'native flow cannot resolve aggregate field {name}')
+                value = value[1][label]
+            return value[1] if type(value) is tuple and value[0] == 'leaf' else value
+        raise DiagramError(f'flow compilation cannot resolve scalar {name}')
 
     def op_call(self, expr):
         arguments = []
@@ -102,42 +169,68 @@ class Compiler:
         scalar_type(shape)
         return (expr,)
 
-    def aggregate_leaves(self, expr, leaves):
-        """Flatten a direct pair/record construction without a runtime aggregate."""
+    def aggregate_value(self, expr, block, env):
         if expr.op == 'annotate':
-            return self.aggregate_leaves(expr.children[0], leaves)
+            return self.aggregate_value(expr.children[0], block, env)
+        if expr.op == 'var':
+            value = self.local_path(expr.data, env)
+            return block, ('leaf', value) if type(value) is int else value, env
+        if expr.op == 'field':
+            block, shape, env = self.aggregate_value(expr.children[0], block, env)
+            if shape[0] != 'record' or expr.data not in shape[1]:
+                raise DiagramError('native flow aggregate field is unavailable')
+            return block, shape[1][expr.data], env
+        if expr.op == 'app':
+            name, args = self.op_call(expr)
+            if name in ('fst', 'snd') and len(args) == 1:
+                block, shape, env = self.aggregate_value(args[0], block, env)
+                if shape[0] != 'pair':
+                    raise DiagramError('native flow projection requires a pair')
+                return block, shape[1 if name == 'fst' else 2], env
         if expr.op == 'pair':
-            return ('pair', self.aggregate_leaves(expr.children[0], leaves),
-                    self.aggregate_leaves(expr.children[1], leaves))
+            block, left, env = self.aggregate_value(expr.children[0], block, env)
+            temporary = f'\0aggregate{self.temporary}'
+            self.temporary += 1
+            block, right, env = self.aggregate_value(expr.children[1], block,
+                                                      {**env, temporary: left})
+            left = env[temporary]
+            return block, ('pair', left, right), {key: value for key, value in env.items()
+                                                  if key != temporary}
         if expr.op == 'record':
-            return ('record', {name: self.aggregate_leaves(child, leaves)
-                               for name, child in zip(expr.data, expr.children)})
+            saved = []
+            for name, child in zip(expr.data, expr.children):
+                block, value, env = self.aggregate_value(child, block, env)
+                temporary = f'\0aggregate{self.temporary}'
+                self.temporary += 1
+                env = {**env, temporary: value}
+                saved.append((name, temporary))
+            fields = {name: env[temporary] for name, temporary in saved}
+            temporary_names = {temporary for _, temporary in saved}
+            return block, ('record', fields), {key: value for key, value in env.items()
+                                               if key not in temporary_names}
         try:
             scalar_type(expr.type)
         except DiagramError as error:
-            raise DiagramError('native flow structural binding requires a direct pair or record construction') from error
-        index = len(leaves)
-        leaves.append(expr)
-        return ('leaf', index)
+            raise DiagramError('native flow aggregate requires scalar fields') from error
+        block, register, env = self.value(expr, block, env)
+        return block, ('leaf', register), env
 
-    def aggregate_bindings(self, pattern, shape, registers, bindings):
+    def aggregate_bindings(self, pattern, shape, bindings):
         tag = pattern[0]
         if tag == 'bind':
-            if shape[0] != 'leaf':
-                raise DiagramError('native flow cannot bind an aggregate as a scalar')
-            bindings[pattern[1]] = registers[shape[1]]
+            bindings[pattern[1]] = shape[1] if shape[0] == 'leaf' else shape
         elif tag == 'wild':
             return
         elif tag == 'pair' and shape[0] == 'pair':
-            self.aggregate_bindings(pattern[1], shape[1], registers, bindings)
-            self.aggregate_bindings(pattern[2], shape[2], registers, bindings)
+            self.aggregate_bindings(pattern[1], shape[1], bindings)
+            self.aggregate_bindings(pattern[2], shape[2], bindings)
         elif tag == 'record' and shape[0] == 'record':
             fields = shape[1]
             requested = {name for name, _ in pattern[1]}
             if not requested <= fields.keys() or (not pattern[2] and requested != fields.keys()):
                 raise DiagramError('native flow record binding shape mismatch')
             for name, subpattern in pattern[1]:
-                self.aggregate_bindings(subpattern, fields[name], registers, bindings)
+                self.aggregate_bindings(subpattern, fields[name], bindings)
         else:
             raise DiagramError('native flow structural binding shape mismatch')
 
@@ -165,15 +258,14 @@ class Compiler:
             raise DiagramError('flow match needs a catch-all or exhaustive Boolean cases')
 
         block, register, env = self.value(subject, block, env)
-        outer_names = tuple(env)
-        outer_types = [self.blocks[block]['types'][env[name]] for name in outer_names]
+        outer_names, _, outer_types, outer_local = self.capture(block, env)
         temporary = f'\0match{self.temporary}'
         self.temporary += 1
         env = {**env, temporary: register}
         join = None if tail else self.new_block([*outer_types, scalar_type(expr.type)], self.current_result)
 
         for index, (pattern, arm) in enumerate(zip(patterns, arms)):
-            names, regs, types = self.capture(block, env)
+            names, regs, types, base_local = self.capture(block, env)
             target = self.new_block(types, self.current_result)
             is_last = index == len(patterns) - 1
             unconditional = pattern[0] in ('wild', 'bind') or kind == 'Unit' or is_last
@@ -192,7 +284,7 @@ class Compiler:
                     equality = 'eq_text' if kind == 'Text' else 'eq_int'
                     condition = self.emit(block, equality, env[temporary], literal, result='Bool')
                     self.blocks[block]['end'] = ['branch', condition, target, regs, fallback, regs]
-            local = dict(zip(names, range(len(names))))
+            local = dict(base_local)
             bound = pattern[1] if pattern[0] == 'bind' else None
             saved = None
             if bound is not None:
@@ -205,15 +297,17 @@ class Compiler:
                 self.tail(arm, target, local)
             else:
                 finished, value, local = self.value(arm, target, local)
-                arguments = [local[saved] if name == bound and saved is not None else local[name]
-                             for name in outer_names]
+                original = dict(local)
+                if saved is not None:
+                    original[bound] = local[saved]
+                arguments = self.capture_values(original, outer_names)
                 self.blocks[finished]['end'] = ['jump', join, [*arguments, value]]
             if not unconditional:
-                block, env = fallback, dict(zip(names, range(len(names))))
+                block, env = fallback, base_local
 
         if tail:
             return None
-        return join, len(outer_names), dict(zip(outer_names, range(len(outer_names))))
+        return join, len(outer_types), outer_local
 
     def value(self, expr, block, env):
         op = expr.op
@@ -223,16 +317,25 @@ class Compiler:
             reg = self.emit(block, 'const', expr.data, result=scalar_type(expr.type))
             return block, reg, env
         if op == 'var':
-            if expr.data not in env:
-                raise DiagramError(f'flow compilation cannot resolve scalar {expr.data}')
-            return block, env[expr.data], env
+            value = self.local_path(expr.data, env)
+            if type(value) is not int:
+                raise DiagramError('native flow aggregate must be destructured or projected')
+            return block, value, env
         if op == 'annotate':
             return self.value(expr.children[0], block, env)
+        if op == 'field':
+            block, shape, env = self.aggregate_value(expr, block, env)
+            if shape[0] != 'leaf':
+                raise DiagramError('native flow aggregate field must be projected to a scalar')
+            return block, shape[1], env
         if op == 'let':
             name, recursive = expr.data
             if recursive:
                 raise DiagramError('nested recursive functions require top-level definitions')
-            block, reg, env = self.value(expr.children[0], block, env)
+            if aggregate_type(expr.children[0].type):
+                block, reg, env = self.aggregate_value(expr.children[0], block, env)
+            else:
+                block, reg, env = self.value(expr.children[0], block, env)
             inner = dict(env)
             saved = None
             if name in env:
@@ -247,11 +350,9 @@ class Compiler:
             return block, value, result
         if op == 'let_pattern':
             pattern = expr.data
-            leaves = []
-            shape = self.aggregate_leaves(expr.children[0], leaves)
-            block, registers, env = self.arguments(leaves, block, env)
+            block, shape, env = self.aggregate_value(expr.children[0], block, env)
             bindings = {}
-            self.aggregate_bindings(pattern, shape, registers, bindings)
+            self.aggregate_bindings(pattern, shape, bindings)
             inner = dict(env)
             saved = {}
             for name in bindings:
@@ -268,18 +369,18 @@ class Compiler:
             return block, value, result
         if op == 'if':
             block, condition, env = self.value(expr.children[0], block, env)
-            names, regs, types = self.capture(block, env)
+            names, regs, types, base_local = self.capture(block, env)
             result_type = scalar_type(expr.type)
             then_block = self.new_block(types, self.current_result)
             else_block = self.new_block(types, self.current_result)
             join_block = self.new_block([*types, result_type], self.current_result)
             self.blocks[block]['end'] = ['branch', condition, then_block, regs, else_block, regs]
             for target, arm in ((then_block, expr.children[1]), (else_block, expr.children[2])):
-                arm_env = dict(zip(names, range(len(names))))
+                arm_env = dict(base_local)
                 finished, value, arm_env = self.value(arm, target, arm_env)
                 self.blocks[finished]['end'] = ['jump', join_block,
-                    [*(arm_env[name] for name in names), value]]
-            return join_block, len(names), dict(zip(names, range(len(names))))
+                    [*self.capture_values(arm_env, names), value]]
+            return join_block, len(types), base_local
         if op == 'app':
             name, args = self.op_call(expr)
             if name == 'run' and len(args) == 2 and args[0].op == 'var':
@@ -306,6 +407,11 @@ class Compiler:
                 block, regs, env = self.arguments(args, block, env)
                 reg = self.emit(block, 'call', self.targets[function], regs, result=scalar_type(expr.type))
                 return block, reg, env
+            if name in ('fst', 'snd') and len(args) == 1:
+                block, selected, env = self.aggregate_value(expr, block, env)
+                if selected[0] != 'leaf':
+                    raise DiagramError('native flow projection requires a scalar field')
+                return block, selected[1], env
             primitive = name.removeprefix('#operator:')
             if primitive not in {'add', 'sub', 'mul', 'neg', 'not', 'eq_int',
                                  'lt_int', 'le_int', 'gt_int', 'ge_int',
@@ -319,11 +425,9 @@ class Compiler:
 
     def tail(self, expr, block, env):
         if expr.op == 'let_pattern':
-            leaves = []
-            shape = self.aggregate_leaves(expr.children[0], leaves)
-            block, registers, env = self.arguments(leaves, block, env)
+            block, shape, env = self.aggregate_value(expr.children[0], block, env)
             bindings = {}
-            self.aggregate_bindings(expr.data, shape, registers, bindings)
+            self.aggregate_bindings(expr.data, shape, bindings)
             self.tail(expr.children[1], block, {**env, **bindings})
             return
         if expr.op == 'match':
@@ -331,15 +435,18 @@ class Compiler:
             return
         if expr.op == 'if':
             block, condition, env = self.value(expr.children[0], block, env)
-            names, regs, types = self.capture(block, env)
+            names, regs, types, base_local = self.capture(block, env)
             then_block = self.new_block(types, self.current_result)
             else_block = self.new_block(types, self.current_result)
             self.blocks[block]['end'] = ['branch', condition, then_block, regs, else_block, regs]
             for target, arm in ((then_block, expr.children[1]), (else_block, expr.children[2])):
-                self.tail(arm, target, dict(zip(names, range(len(names)))))
+                self.tail(arm, target, dict(base_local))
             return
         if expr.op == 'let' and not expr.data[1]:
-            block, value, env = self.value(expr.children[0], block, env)
+            if aggregate_type(expr.children[0].type):
+                block, value, env = self.aggregate_value(expr.children[0], block, env)
+            else:
+                block, value, env = self.value(expr.children[0], block, env)
             env = {**env, expr.data[0]: value}
             self.tail(expr.children[1], block, env)
             return
@@ -357,8 +464,17 @@ class Compiler:
         env = {f'\0arg{index}': index for index in range(len(params))}
         for name, expression, visible in bindings:
             self.current_targets = visible
-            block, value, env = self.value(expression, block, env)
-            env = {**env, name: value}
+            if type(name) is tuple:
+                block, shape, env = self.aggregate_value(expression, block, env)
+                bound = {}
+                self.aggregate_bindings(name, shape, bound)
+                env = {**env, **bound}
+            elif aggregate_type(expression.type):
+                block, shape, env = self.aggregate_value(expression, block, env)
+                env = {**env, name: shape}
+            else:
+                block, value, env = self.value(expression, block, env)
+                env = {**env, name: value}
         return block, env
 
     def compile(self):
@@ -389,7 +505,7 @@ def compile_unit(unit):
     definitions = {}
     bindings = []
     visible = {}
-    while expr.op in ('let', 'letrec_group'):
+    while expr.op in ('let', 'let_pattern', 'letrec_group'):
         if expr.op == 'let':
             name, recursive = expr.data
             rhs = expr.children[0]
@@ -401,8 +517,17 @@ def compile_unit(unit):
             else:
                 if recursive:
                     raise DiagramError('flow recursive bindings require functions')
-                scalar_type(rhs.type)
+                if not aggregate_type(rhs.type):
+                    scalar_type(rhs.type)
                 bindings.append((name, rhs, dict(visible)))
+                visible.pop(name, None)
+            expr = expr.children[1]
+        elif expr.op == 'let_pattern':
+            rhs = expr.children[0]
+            if not aggregate_type(rhs.type):
+                raise DiagramError('native flow top-level binding requires a pair or record')
+            bindings.append((expr.data, rhs, dict(visible)))
+            for name in pattern_names(expr.data):
                 visible.pop(name, None)
             expr = expr.children[1]
         else:

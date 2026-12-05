@@ -17,7 +17,7 @@ from effects import (Cell, Outcome, Fragment, Footprint, EMPTY, EFFECT_OPS,
 import permissions as caps
 from scalar import decimal_text
 
-LANGUAGE_VERSION = '3.10.0-alpha35'
+LANGUAGE_VERSION = '3.10.0-alpha36'
 
 
 class DiagramError(ValueError):
