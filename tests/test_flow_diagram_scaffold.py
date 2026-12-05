@@ -14,7 +14,8 @@ from flow_diagram_codegen import emit_case, emit_scaffold
 from flow_ir import Program
 from flow_native import build_executable, emit_c
 from flow_scaffold_reference import reference_case, reference_scaffold
-from flow_native_bootstrap import _helper, case_fragment
+from flow_native_bootstrap import (_helper, _scaffold_helper, case_fragment,
+                                   scaffold_fragment, scaffold_fragments)
 
 
 def identity(typ):
@@ -33,11 +34,52 @@ class DiagramScaffold(unittest.TestCase):
 
     def test_false_scaffold_is_rejected(self):
         args = (False, 1, 1, 'b' * 64, 1, 0)
-        false = reference_scaffold(*args)
-        false['tick'][0] = '        /* missing fuel check */'
-        with patch('flow_diagram_codegen.encode', return_value=false):
+        false = scaffold_fragments(0, 1, 1, 'b' * 64, 1, 0)
+        false[2] = '        /* missing fuel check */'
+        with patch('flow_native_bootstrap.scaffold_fragments', return_value=false):
             with self.assertRaisesRegex(DiagramError, 'scaffold disagrees'):
                 emit_scaffold(*args)
+
+    def test_native_scaffold_requires_all_sections(self):
+        with patch('flow_native_bootstrap.scaffold_fragment', return_value='only one section'):
+            with self.assertRaisesRegex(DiagramError, 'section count'):
+                scaffold_fragments(0, 1, 1, 'a' * 64, 1, 0)
+
+    def test_scaffold_vm_fallback_matches_reference(self):
+        args = (True, 3, 2, 'c' * 64, 3, 16 * 1024 * 1024)
+        with patch('flow_native_bootstrap.scaffold_fragments', return_value=None):
+            self.assertEqual(emit_scaffold(*args), reference_scaffold(*args))
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_native_scaffold_and_reproducible_bootstrap_c(self):
+        root = Path(__file__).resolve().parents[1]
+        with patch('flow_native_bootstrap.scaffold_fragments', wraps=scaffold_fragments) as native:
+            emit_scaffold(False, 2, 1, 'd' * 64, 2)
+            self.assertEqual(native.call_count, 1)
+        generated = subprocess.run(
+            [sys.executable, str(root / 'catlang.py'), 'flow-native-c',
+             str(root / 'compiler' / 'emit_scaffold_native.df'), '--no-diagram-fold'],
+            capture_output=True, text=True, check=True).stdout
+        self.assertEqual(generated, (root / 'bootstrap' / 'emit_scaffold.c').read_text())
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_stale_scaffold_bootstrap_digest_is_rejected(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / 'bootstrap' / 'emit_scaffold.c').read_text()
+        digest = re.search(r'diagram_digest = "([0-9a-f]{64})"', source).group(1)
+        with tempfile.TemporaryDirectory() as directory:
+            altered = Path(directory) / 'stale.c'
+            altered.write_text(source.replace(digest, '0' * 64))
+            current = _scaffold_helper()
+            if current is not None:
+                current[0].cleanup()
+            _scaffold_helper.cache_clear()
+            try:
+                with patch('flow_native_bootstrap.SCAFFOLD_BOOTSTRAP', altered):
+                    with self.assertRaisesRegex(DiagramError, 'does not match Diagram source'):
+                        scaffold_fragment(0, 0, 1, 1, 'a' * 64, 1, 0)
+            finally:
+                _scaffold_helper.cache_clear()
 
     def test_case_declarations_cover_empty_and_batched_parameters(self):
         for mode in (False, True):

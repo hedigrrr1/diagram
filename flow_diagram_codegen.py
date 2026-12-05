@@ -112,10 +112,22 @@ def emit_io(program, value_mode):
 
 def emit_scaffold(value_mode, width, out_width, digest, param_count, memory_limit=0):
     """Emit and independently check the native C header, runner and main shell."""
+    from flow_native_bootstrap import scaffold_fragments
     from flow_scaffold_reference import reference_scaffold
     spec = {'value_mode': value_mode, 'width': width, 'out_width': out_width,
             'digest': digest, 'param_count': param_count, 'memory_limit': memory_limit}
-    emitted = encode(evaluate(with_arguments(_unit(SCAFFOLD_SOURCE), [spec]), fuel=1_000_000))
+    keys = ('header', 'run_open', 'tick', 'run_close', 'main_open',
+            'main_middle', 'main_close', 'case_close')
+    fragments = scaffold_fragments(int(value_mode), width, out_width,
+                                   digest, param_count, memory_limit)
+    if fragments is None:
+        emitted = encode(evaluate(with_arguments(_unit(SCAFFOLD_SOURCE), [spec]),
+                                   fuel=1_000_000, engine='vm'))
+    else:
+        if len(fragments) != len(keys) or any(type(fragment) is not str for fragment in fragments):
+            raise DiagramError('native Diagram scaffold returned invalid Text')
+        emitted = {key: (fragment if key == 'case_close' else fragment.split('\n'))
+                   for key, fragment in zip(keys, fragments)}
     expected = reference_scaffold(**spec)
     if emitted != expected:
         raise DiagramError('Diagram native scaffold disagrees with Python reference')

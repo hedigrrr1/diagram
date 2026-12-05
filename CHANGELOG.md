@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha32
+
+- Add `compiler/emit_scaffold_native.df` and its checked-in portable C bootstrap source, running the scalar and Text-capable C scaffold emitter as a native compiler helper.
+- Bundle all eight scaffold sections in one native helper invocation; validate the source digest, section count and every generated line against the Python reference.
+- Exercise native execution, functional VM fallback, stale bootstrap rejection and deterministic regeneration.
+
 ## 3.10.0-alpha31
 
 - Compile `compiler/emit_case.df` to a checked-in portable C bootstrap artifact and run it as a native compiler helper for block case generation.

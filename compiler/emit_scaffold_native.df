@@ -1,0 +1,70 @@
+// Native-compilable Diagram C scaffold emitter.
+// Section -1 bundles all sections with U+001F separators.
+// Section 0 header, 1 runner opening, 2 fuel tick, 3 runner close,
+// 4 main opening, 5 main middle, 6 main close, 7 case close.
+let header mode width out_width digest =
+  (if mode == 1 then "/* Diagram native Text flow: checked UTF-8 scalar execution. */"
+   else "/* Diagram native flow v1: generated from a checked flow artifact. */") ++ "\n" ++
+  "#include <stdint.h>\n#include <inttypes.h>\n#include <stddef.h>\n" ++
+  "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n" ++
+  "#include <errno.h>\n" ++
+  "#define ARG_WIDTH " ++ to_text(width) ++ "\n" ++
+  "#define OUT_WIDTH " ++ to_text(out_width) ++ "\n" ++
+  "static const char *diagram_digest = \"" ++ digest ++ "\";"
+in
+let run_open mode =
+  if mode == 1 then
+    "static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel, unsigned depth, size_t *memory) {\n" ++
+    "  (void)depth; (void)memory;\n" ++
+    "  Value args[ARG_WIDTH] = {0};\n" ++
+    "  for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = initial[i];\n" ++
+    "  for (;;) {\n    switch (block) {"
+  else
+    "static int run_block(int block, const int64_t *initial, int64_t *out, uint64_t *fuel, unsigned depth) {\n" ++
+    "  int64_t args[ARG_WIDTH] = {0};\n" ++
+    "  for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = initial[i];\n" ++
+    "  for (;;) {\n    switch (block) {"
+in
+let main_open mode param_count =
+  "int main(int argc, char **argv) {\n" ++
+  "  if (argc == 2 && strcmp(argv[1], \"--digest\") == 0) { puts(diagram_digest); return 0; }\n" ++
+  "  if (argc != " ++ to_text(param_count + 1) ++ ") { fputs(\"wrong argument count\\n\", stderr); return 2; }\n" ++
+  "  " ++ (if mode == 1 then "Value" else "int64_t") ++ " input[ARG_WIDTH] = {0};"
+in
+let main_middle mode memory_limit =
+  if mode == 1 then
+    "  Value output[OUT_WIDTH] = {0};\n" ++
+    "  uint64_t fuel = 100000;\n" ++
+    "  size_t memory = " ++ to_text(memory_limit) ++ ";\n" ++
+    "  int status = run_block(0, input, output, &fuel, 0, &memory);\n" ++
+    "  if (status) {\n" ++
+    "    const char *errors[] = {\"ok\", \"integer overflow\", \"invalid block\", \"fuel exhausted\", \"call depth exceeded\", \"integer division by zero\", \"Text memory limit exhausted\", \"invalid internal UTF-8 Text\"};\n" ++
+    "    fprintf(stderr, \"%s\\n\", status <= 7 ? errors[status] : \"native flow failure\");\n" ++
+    "    return 3;\n  }\n  fputs(\"{\\\"values\\\":[\", stdout);"
+  else
+    "  int64_t output[OUT_WIDTH] = {0};\n" ++
+    "  uint64_t fuel = 100000;\n" ++
+    "  int status = run_block(0, input, output, &fuel, 0);\n" ++
+    "  if (status) {\n" ++
+    "    const char *errors[] = {\"ok\", \"integer overflow\", \"invalid block\", \"fuel exhausted\", \"call depth exceeded\", \"integer division by zero\"};\n" ++
+    "    fprintf(stderr, \"%s\\n\", status <= 5 ? errors[status] : \"native flow failure\");\n" ++
+    "    return 3;\n  }\n  fputs(\"{\\\"values\\\":[\", stdout);"
+in
+fun section mode width out_width digest param_count memory_limit ->
+  if section == -1 then
+    header(mode,width,out_width,digest) ++ "\u001f" ++
+    run_open(mode) ++ "\u001f" ++
+    "        if (!*fuel) return 3;\n        --*fuel;" ++ "\u001f" ++
+    "      default: return 2;\n    }\n  }\n}" ++ "\u001f" ++
+    main_open(mode,param_count) ++ "\u001f" ++
+    main_middle(mode,memory_limit) ++ "\u001f" ++
+    "  fputs(\"]}\\n\", stdout);\n  return 0;\n}\n" ++ "\u001f" ++
+    "      }"
+  else if section == 0 then header(mode,width,out_width,digest)
+  else if section == 1 then run_open(mode)
+  else if section == 2 then "        if (!*fuel) return 3;\n        --*fuel;"
+  else if section == 3 then "      default: return 2;\n    }\n  }\n}"
+  else if section == 4 then main_open(mode,param_count)
+  else if section == 5 then main_middle(mode,memory_limit)
+  else if section == 6 then "  fputs(\"]}\\n\", stdout);\n  return 0;\n}\n"
+  else "      }"
