@@ -81,6 +81,21 @@ class Compiler:
         registers = [env[name] for name in saved]
         return block, registers, {name: value for name, value in env.items() if name not in saved}
 
+    def graph_leaves(self, expr, shape):
+        if expr.op == 'annotate':
+            return self.graph_leaves(expr.children[0], shape)
+        if isinstance(shape, Ty) and shape.name == 'Unit' and not shape.args:
+            if expr.op != 'lit' or expr.data is not None:
+                raise DiagramError('flow graph Unit input requires a literal ()')
+            return ()
+        if isinstance(shape, Ty) and shape.name == 'Pair' and len(shape.args) == 2:
+            if expr.op != 'pair':
+                raise DiagramError('flow graph pair input requires a direct pair expression')
+            return (self.graph_leaves(expr.children[0], shape.args[0]) +
+                    self.graph_leaves(expr.children[1], shape.args[1]))
+        scalar_type(shape)
+        return (expr,)
+
     def value(self, expr, block, env):
         op = expr.op
         if op == 'lit':
@@ -128,16 +143,19 @@ class Compiler:
             if name == 'run' and len(args) == 2 and args[0].op == 'var':
                 imported = self.imports.get(args[0].data)
                 if isinstance(imported, Morphism):
-                    block, arg, env = self.value(args[1], block, env)
+                    leaves = self.graph_leaves(args[1], imported.source)
+                    block, regs, env = self.arguments(leaves, block, env)
 
                     def emit(operation, *operands):
                         result_type = (VALUE_TYPES[type(operands[0])] if operation == 'const'
                                        else OPS[operation][1])
                         return self.emit(block, operation, *operands, result=result_type)
 
-                    outputs = inline_graph(imported.graph, (arg,), emit)
+                    outputs = inline_graph(imported.graph, regs, emit)
+                    if not outputs:
+                        return block, self.emit(block, 'const', None, result='Unit'), env
                     if len(outputs) != 1:
-                        raise DiagramError('flow graph call requires one result')
+                        raise DiagramError('flow graph call requires one scalar result or Unit')
                     return block, outputs[0], env
             if name in self.targets:
                 if len(args) != len(self.parts[name][0]):

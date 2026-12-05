@@ -6,6 +6,8 @@ from core import DiagramError
 from flow_functional import compile_unit
 from flow_ir import Program
 from modules import ModuleLoader, evaluate, prepare, with_arguments
+from syntax import compile_source
+from functional import Morphism
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -81,6 +83,35 @@ class FunctionalFlow(unittest.TestCase):
         for value in (-7, 0, 13):
             reference = evaluate(with_arguments(unit, [value]))
             self.assertEqual(program.run([value]), (reference,))
+
+    def test_graph_calls_with_pair_and_unit_boundaries(self):
+        diagrams = compile_source('''
+            def combine(x: Int, y: Int) -> Int {
+                let z = add(x, y);
+                return z;
+            }
+            def base() -> Int {
+                let answer = 41;
+                return answer;
+            }
+            def discard(x: Int) -> () {
+                drop(x);
+                return ();
+            }
+        ''')
+        imports = {name: Morphism.import_diagram(graph) for name, graph in diagrams.items()}
+        for source, cases in (
+            ('fun x y -> run(combine, (x, if y < 0 then -y else y))',
+             ((2, -5), (-3, 4), (0, 0))),
+            ('fun x -> run(base, ()) + x', ((1,), (-10,))),
+            ('fun x -> let u = run(discard, x) in x + 1', ((7,), (-2,))),
+        ):
+            unit = prepare(source, imports)
+            program = compile_unit(unit)
+            for args in cases:
+                applied = with_arguments(unit, list(args))
+                self.assertEqual(program.run(args), (evaluate(applied),))
+                self.assertEqual(evaluate(applied, engine='vm'), evaluate(applied))
 
     def test_reject_unsupported_boundaries(self):
         for source in ('fun x -> x', 'fun x -> {value=x}', 'fun x -> [x]'):

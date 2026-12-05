@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha12
+
+- Inline pure scalar `.cat` graphs with direct pair input expressions into functional flow blocks, preserving port order and argument evaluation across branches.
+- Accept literal Unit input for zero-port graphs and represent a zero-output graph result as Unit.
+- Add source-import example and interpreter/functional VM/flow comparisons for pair and Unit boundaries.
+
 ## 3.10.0-alpha11
 
 - Compile curried source functions with multiple monomorphic scalar parameters into one typed flow entry block.

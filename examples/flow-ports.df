@@ -1,0 +1,2 @@
+import "flow-ports.cat" as graph;
+fun x y -> run(graph.combine, (x, if y < 0 then -y else y))
