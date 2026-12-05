@@ -1,8 +1,9 @@
 """Constant propagation in Diagram, with a native Diagram arithmetic check.
 
 Python marshals checked flow IR to and from Diagram values. The per-block
-analysis itself is compiler/propagate_typed.df. Candidate arithmetic is cross-checked
-against a trusted native build of compiler/scalar_fold.df before replacement.
+analysis itself is compiler/propagate_typed.df and runs through the functional
+VM. Candidate arithmetic is cross-checked against a native build of
+compiler/scalar_fold.df before replacement.
 """
 from __future__ import annotations
 
@@ -33,8 +34,6 @@ CONSTRUCTORS = {'add': 'Add', 'sub': 'Sub', 'mul': 'Mul', 'neg': 'Neg',
                 'div_int': 'Div', 'mod_int': 'Mod', 'eq': 'Eq',
                 'eq_int': 'EqInt', 'lt_int': 'Lt', 'le_int': 'Le',
                 'gt_int': 'Gt', 'ge_int': 'Ge', 'not': 'Not'}
-MAX_BLOCK_OPS = 128
-MAX_ANALYSIS_BLOCKS = 32
 MAX_ATTEMPTS = 256
 
 
@@ -51,7 +50,8 @@ def _record(op):
 def _proposals(analysis, block):
     argument = {'params': len(block['params']),
                 'ops': [_record(op) for op in block['ops']]}
-    result = encode(evaluate(with_arguments(analysis, [argument]), fuel=1_000_000))
+    fuel = max(1_000_000, len(block['ops']) * 1_000)
+    result = encode(evaluate(with_arguments(analysis, [argument]), fuel=fuel, engine='vm'))
     if (type(result) is not list or len(result) != len(block['ops']) or
             any(type(item) is not dict or set(item) != {'folded', 'known', 'value', 'left', 'right'}
                 or type(item['folded']) is not bool or type(item['known']) is not bool
@@ -96,60 +96,23 @@ def _invoke(kernel, opcode, left, right):
     return status, output[0]
 
 
-def _fallback(block, kernel, attempts):
-    """Keep alpha19 behavior outside the bounded Diagram analysis window."""
-    known = [None] * len(block['params'])
-    for op in block['ops']:
-        if op[0] == 'const':
-            known.append(op[1] if type(op[1]) is bool or
-                         (type(op[1]) is int and fits(op[1])) else None)
-            continue
-        if op[0] not in OPCODES or attempts >= MAX_ATTEMPTS:
-            known.append(None)
-            continue
-        values = [known[ref] for ref in op[1:]]
-        if any(value is None for value in values):
-            known.append(None)
-            continue
-        attempts += 1
-        status, value = _invoke(kernel, OPCODES[op[0]], values[0],
-                                values[1] if len(values) > 1 else 0)
-        if status in (1, 5):
-            known.append(None)
-            continue
-        if status != 0:
-            raise DiagramError(f'Diagram fold kernel failed with status {status}')
-        reference = OPS[op[0]][2](*values)
-        if type(reference) not in (int, bool) or value != int(reference) or not fits(value):
-            raise DiagramError('native fold disagrees with the Python reference')
-        op[:] = ['const', reference]
-        known.append(reference)
-    return attempts
-
-
 def fold(program: Program, compiler=None) -> Program:
-    """Apply bounded Diagram-authored local folding, preserving register IDs."""
+    """Apply Diagram-authored local folding, preserving register IDs."""
     if not isinstance(program, Program):
         raise DiagramError('Diagram fold requires a checked flow program')
     rows = program.to_data()
     candidates = [block for block in rows['blocks']
                   if any(op[0] == 'const' and type(op[1]) in (int, bool) for op in block['ops']) and
                   (any(op[0] in OPCODES for op in block['ops']) or block['end'][0] == 'branch')]
-    eligible = [block for block in candidates if len(block['ops']) <= MAX_BLOCK_OPS][:MAX_ANALYSIS_BLOCKS]
-    selected = {id(block) for block in eligible}
-    fallback = [block for block in candidates if id(block) not in selected]
     if not candidates:
         return program
-
-    proposals = []
-    if eligible:
-        analysis = ModuleLoader.for_file(ANALYSIS).functional(ANALYSIS)
-        proposals = [_proposals(analysis, block) for block in eligible]
+    analysis = ModuleLoader.for_file(ANALYSIS).functional(ANALYSIS)
+    proposals = [_proposals(analysis, block) for block in candidates]
     kernel_program = compile_unit(prepare(KERNEL.read_text(encoding='utf-8')))
     with tempfile.TemporaryDirectory(prefix='diagram-fold-') as directory:
         kernel = _kernel_function(kernel_program, directory, compiler)
         attempts = 0
-        for block, result in zip(eligible, proposals):
+        for block, result in zip(candidates, proposals):
             # This traversal checks proposals against the Python reference;
             # it does not choose which instructions to optimize.
             known = [None] * len(block['params'])
@@ -193,6 +156,4 @@ def fold(program: Program, compiler=None) -> Program:
                         raise DiagramError('Diagram branch analysis disagrees with the Python reference')
                     block['end'] = (['jump', end[2], end[3]] if condition
                                     else ['jump', end[4], end[5]])
-        for block in fallback:
-            attempts = _fallback(block, kernel, attempts)
     return Program.from_data(rows)

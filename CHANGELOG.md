@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha29
+
+- Remove Python's large-block constant-folding fallback; run Diagram-authored analysis for every candidate block through the functional VM.
+- Replace linear prior-fact lookup in the Diagram pass with a persistent binary register index, allowing analysis of the full 10,000-operation native block budget.
+- Keep the 256-attempt native fold limit and Python/native checks for each accepted replacement; test blocks and block counts beyond the previous windows.
+
 ## 3.10.0-alpha28
 
 - Generate the native C scaffold, block case openings, parameter declarations and process entry point from Diagram source for numeric and Text-capable flow programs.

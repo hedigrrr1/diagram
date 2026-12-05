@@ -1,0 +1,9 @@
+# Full-block Diagram constant analysis (v3.10.0-alpha29)
+
+The checked flow optimizer no longer switches to a Python folding algorithm when a block has more than 128 operations or when a program has more than 32 candidate blocks. `compiler/propagate_typed.df` analyzes every candidate block through the Diagram functional VM. It stores known register facts in a persistent binary index keyed by register number; lookup and insertion follow the key's binary path rather than scanning all earlier facts. Python still marshals the checked flow artifact and validates every proposed replacement against the reference semantics and the native Diagram scalar kernel.
+
+The pass preserves register IDs and only replaces an instruction after all checks pass. It still limits native fold checks and replacements to 256 attempts per build. Overflow and division by zero stay as runtime operations. Branch simplification is accepted only when the Diagram fact agrees with the Python reference. This pass does not cross block edges, remove dead operations, optimize Text values, or establish equivalence for effectful programs.
+
+The focused tests exercise a 129-operation block, 33 candidate blocks, distant register references in a 1024-operation block, false fold and branch claims, and native execution. A local full `fold` run also completed on a 10,000-operation block and preserved its output. These are executable checks of this fragment, not a proof of general optimizer correctness.
+
+The optimizer remains build-time code: the Diagram pass runs on the in-memory functional VM, which is currently implemented in Python. The resulting standalone executable runs without Python. This step removes Python's large-block optimization decision path while keeping Python as an independent reference and validator.

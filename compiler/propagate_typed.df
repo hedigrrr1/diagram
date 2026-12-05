@@ -6,6 +6,7 @@ pub type Instr = ConstInt(Int) | ConstBool(Bool) | Add(Int,Int) | Sub(Int,Int)
   | Div(Int,Int) | Mod(Int,Int) | Eq(Int,Int) | EqInt(Int,Int)
   | Lt(Int,Int) | Le(Int,Int) | Gt(Int,Int) | Ge(Int,Int)
   | Not(Int) | Opaque;
+type Facts = Empty | Node(Bool,Int,Facts,Facts);
 let view op = match op with
   | ConstInt(n) -> {tag=0,a=0,b=0,literal=n}
   | ConstBool(b) -> {tag=17,a=0,b=0,literal=if b then 1 else 0}
@@ -28,24 +29,36 @@ let view op = match op with
   | Opaque -> {tag= -1,a=0,b=0,literal=0}
 end in
 let unknown = {folded=false, known=false, value=0, left=0, right=0} in
-let rec lookup xs n = match xs with
-  | [] -> unknown
-  | [x, ..tail] -> if n == 0 then x else lookup(tail, n - 1)
+let rec lookup tree key = match tree with
+  | Empty -> {known=false,value=0}
+  | Node(known,value,left,right) ->
+      if key == 1 then {known,value}
+      else if key % 2 == 0 then lookup(left,key / 2)
+      else lookup(right,key / 2)
 end in
-let rec seed n facts = if n <= 0 then facts else seed(n - 1, [unknown, ..facts]) in
+let rec put tree key fact =
+  let node = match tree with
+    | Empty -> {known=false,value=0,left=Empty,right=Empty}
+    | Node(known,value,left,right) -> {known,value,left,right}
+  end in
+  if key == 1 then Node(fact.known,fact.value,node.left,node.right)
+  else if key % 2 == 0 then
+    Node(node.known,node.value,put(node.left,key / 2,fact),node.right)
+  else Node(node.known,node.value,node.left,put(node.right,key / 2,fact))
+in
 let rec reverse xs acc = match xs with
   | [] -> acc
   | [x, ..tail] -> reverse(tail, [x, ..acc])
 end in
-let decide op facts register =
+let decide op facts =
   if op.tag == 0 then
     if op.literal >= -9223372036854775808 && op.literal <= 9223372036854775807
     then {folded=false, known=true, value=op.literal, left=0, right=0} else unknown
   else if op.tag == 17 then {folded=false, known=true, value=op.literal, left=0, right=0}
   else if op.tag < 1 || op.tag > 16 then unknown
   else
-    let left = lookup(facts, register - 1 - op.a) in
-    let right = lookup(facts, register - 1 - op.b) in
+    let left = lookup(facts, op.a + 1) in
+    let right = lookup(facts, op.b + 1) in
     let unary = (op.tag >= 4 && op.tag <= 7) || op.tag == 16 in
     if not(left.known) || (not(unary) && not(right.known)) then unknown
     else if (op.tag == 8 || op.tag == 9) && right.value == 0 then unknown
@@ -74,7 +87,7 @@ in
 let rec walk ops facts register acc = match ops with
   | [] -> reverse(acc, [])
   | [op, ..tail] ->
-      let result = decide(view(op), facts, register) in
-      walk(tail, [result, ..facts], register + 1, [result, ..acc])
+      let result = decide(view(op), facts) in
+      walk(tail, put(facts, register + 1, result), register + 1, [result, ..acc])
 end in
-fun input -> walk(input.ops, seed(input.params, []), input.params, [])
+fun input -> walk(input.ops, Empty, input.params, [])

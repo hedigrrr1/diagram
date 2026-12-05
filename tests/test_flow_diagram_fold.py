@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from core import DiagramError
-from flow_diagram_fold import ANALYSIS, fold
+from flow_diagram_fold import ANALYSIS, _proposals, fold
 from flow_functional import compile_unit
 from flow_ir import Program
 from flow_native import build_executable
@@ -67,14 +67,36 @@ class DiagramFold(unittest.TestCase):
             with self.assertRaisesRegex(DiagramError, 'Python reference'):
                 fold(original)
 
-    def test_large_block_keeps_native_kernel_fallback(self):
+    def test_large_block_uses_diagram_analysis(self):
         operations = [['const', 1], *([['inc', 0]] * 128)]
         original = Program.from_data({'format': 'diagram-flow-v1', 'results': ['Int'],
                                       'blocks': [{'params': [], 'ops': operations,
                                                   'end': ['return', [128]]}]})
-        optimized = fold(original)
+        with patch('flow_diagram_fold._proposals', wraps=_proposals) as proposals:
+            optimized = fold(original)
+        self.assertEqual(proposals.call_count, 1)
         self.assertEqual(optimized.blocks[0].ops[-1], ('const', 2))
         self.assertEqual(original.run([]), optimized.run([]))
+
+    def test_all_blocks_use_diagram_analysis_beyond_old_window(self):
+        original = Program.from_data({
+            'format': 'diagram-flow-v1', 'results': ['Int'],
+            'blocks': [{'params': [], 'ops': [['const', 2], ['inc', 0]],
+                        'end': ['return', [1]]} for _ in range(33)]})
+        with patch('flow_diagram_fold._proposals', wraps=_proposals) as proposals:
+            optimized = fold(original)
+        self.assertEqual(proposals.call_count, 33)
+        self.assertTrue(all(block.ops[-1] == ('const', 3) for block in optimized.blocks))
+
+    def test_register_tree_handles_wide_distance(self):
+        operations = [['const', 1], *([['inc', 0]] * 1023)]
+        original = Program.from_data({'format': 'diagram-flow-v1', 'results': ['Int'],
+                                      'blocks': [{'params': [], 'ops': operations,
+                                                  'end': ['return', [1023]]}]})
+        with patch('flow_diagram_fold._proposals', wraps=_proposals) as proposals:
+            optimized = fold(original)
+        self.assertEqual(proposals.call_count, 1)
+        self.assertEqual(optimized.run([]), original.run([]))
 
     def test_diagram_facts_simplify_constant_branch(self):
         for sign, target, outcome in (('>', 1, 8), ('<', 2, 9)):
