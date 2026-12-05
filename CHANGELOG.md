@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha9
+
+- Build a typed functional expression IR after type inference, preserving source locations/forms as an exact canonical tree round trip.
+- Compile functional VM instructions from the checked IR and route graph-lowering specialization through the same IR boundary.
+- Add IR shape/type coverage and backend parity checks for branches, recursion, records, patterns, annotations and calls.
+
 ## 3.10.0-alpha8
 
 - Add a public `Stream<a>` standard-library type with delayed tails, infinite generators, `map`, `filter`, `take`, `drop` and `zipWith`.

@@ -105,7 +105,7 @@ def lookup_path(name, env):
 
 
 class Infer:
-    def __init__(self): self.next=0; self.sub={}; self.matches=[]; self.plan_info={}; self.obligations=[]
+    def __init__(self): self.next=0; self.sub={}; self.matches=[]; self.plan_info={}; self.obligations=[]; self.node_types={}
     def fresh(self):
         v=Var(self.next); self.next+=1; return v
     def apply(self,t):
@@ -189,6 +189,11 @@ class Infer:
         bound=set().union(*(envfree(s) for s in env.values()))
         return Scheme(frozenset(free(t)-bound),t)
     def infer(self,e,env,ctors):
+        result = self._infer(e, env, ctors)
+        self.node_types[id(e)] = self.apply(result)
+        return result
+
+    def _infer(self,e,env,ctors):
         tag=e[0]
         if tag=='lit': return {int:INT,bool:BOOL,str:TEXT,type(None):UNIT}[type(e[1])]
         if tag=='var':

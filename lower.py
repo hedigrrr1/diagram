@@ -11,6 +11,7 @@ from collections import Counter,deque
 from core import Builder,DiagramError,signature,value_type
 from functional import (Evaluator, Closure, Builtin, Morphism, Ty, flatten,
                         unflatten, boundary_types, structural_pattern)
+from functional_ir import to_source
 
 @dataclass(frozen=True)
 class Wire:
@@ -112,10 +113,11 @@ def lower_unit(unit, name='lowered', fuel=100000):
     def specialize(module):
         key = id(module)
         if key not in cache:
-            supported(module.expr)
+            expression = to_source(module.ir) if module.ir is not None else module.expr
+            supported(expression)
             imports = {n: specialize(dep) for n, dep in module.dependencies.items()}
             values = {**module.values, **symbolic, **imports}
-            cache[key] = ev.eval(module.expr, values)
+            cache[key] = ev.eval(expression, values)
         return cache[key]
     fn = specialize(unit)
     arg = unflatten(a, iter(s.inputs))

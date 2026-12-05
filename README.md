@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha8 adds a typed lazy-stream library with infinite generators, transformations and bounded consumers for both functional engines. Stream heads are evaluated when the stream node is created; tails are delayed and are evaluated only when a consumer advances. The `take` consumer uses tail calls and handles long prefixes. Alpha7's validator uses indexed effect-conflict candidates. See [current contracts and examples](docs/ALPHA8_LANGUAGE.md).
+Version 3.10.0-alpha9 adds a checked typed expression IR as the shared input to the functional stack compiler and graph-lowering frontend. It carries inferred types on branches, recursive groups, records, patterns and calls while preserving an exact source-tree round trip. Alpha8 adds demand-driven stream tails to the functional library. See [current architecture and limits](docs/ALPHA9_LANGUAGE.md).
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 

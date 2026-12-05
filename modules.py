@@ -134,12 +134,14 @@ class Unit:
     pattern_issues: tuple = ()
     plan_info: object = None
     effect_info: object = None
+    ir: object = None
 
     def evaluate(self,evaluator,cache):
         key=id(self)
         if key not in cache:
             vals={**self.values,**{n:u.evaluate(evaluator,cache) for n,u in self.dependencies.items()}}
-            cache[key]=evaluator.eval(self.expr,vals)
+            program = self.ir if getattr(evaluator, 'accepts_typed_ir', False) and self.ir is not None else self.expr
+            cache[key]=evaluator.eval(program,vals)
         return cache[key]
 
 
@@ -175,6 +177,8 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
         if n in env: raise DiagramError(f'duplicate imported name {n}')
         t=fresh_type(inf,u.type); env[n]=Scheme(frozenset(free(t)),t,u.effect_info)
     inferred = inf.apply(inf.infer(e, env, ctors))
+    from functional_ir import build as build_functional_ir
+    typed_ir = build_functional_ir(e, {key: inf.apply(t) for key, t in inf.node_types.items()})
     issues = []
     if check_patterns:
         from pattern_coverage import diagnostics
@@ -185,7 +189,7 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
                            'kind': kind, 'message': message})
     effect_info = inf.plan_info.get(id(e))
     return Unit(inferred, e, vals, dict(dependencies or {}), exports, catalog,
-                revision, tuple(issues), effect_info, effect_info)
+                revision, tuple(issues), effect_info, effect_info, typed_ir)
 
 
 def with_arguments(unit, args):

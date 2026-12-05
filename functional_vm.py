@@ -1,4 +1,4 @@
-"""Compile checked functional expressions to in-memory stack instructions.
+"""Compile the checked functional IR to in-memory stack instructions.
 
 Each call frame owns its program counter, operands and lexical environment.
 Only the compiler constructs code. Scalar graph bytecode has a separate format.
@@ -6,6 +6,7 @@ Only the compiler constructs code. Scalar graph bytecode has a separate format.
 from dataclasses import dataclass, field
 from core import DiagramError
 from functional import Builtin, Closure, Cons, EMPTY_LIST, Record, lookup_path, match
+from functional_ir import Expr, build as build_ir, to_source
 
 
 @dataclass
@@ -27,6 +28,8 @@ class Compiler:
         self.code[index] = (*self.code[index][:-1], len(self.code))
 
     def finish(self, expr):
+        if not isinstance(expr, Expr):
+            expr = build_ir(expr, {})
         self.expression(expr, tail=True)
         self.emit('return')
         return tuple(self.code)
@@ -34,70 +37,81 @@ class Compiler:
     def expression(self, expr, tail=False):
         # Charge exactly once each time control enters a source expression.
         self.emit('tick')
-        tag = expr[0]
+        tag, children, data = expr.op, expr.children, expr.data
         if tag == 'lit':
-            self.emit('push', expr[1])
+            self.emit('push', data)
         elif tag == 'var':
-            self.emit('load', expr[1])
+            self.emit('load', data)
         elif tag == 'lam':
-            self.emit('closure', expr[1], expr[2], Compiler().finish(expr[2]))
+            param, _annotation = data
+            body = children[0]
+            self.emit('closure', param, to_source(body), Compiler().finish(body))
         elif tag == 'app':
-            self.expression(expr[1])
-            self.expression(expr[2])
+            self.expression(children[0])
+            self.expression(children[1])
             self.emit('tailcall' if tail else 'call')
         elif tag == 'annotate':
-            self.expression(expr[1], tail)
+            self.expression(children[0], tail)
         elif tag == 'pair':
-            self.expression(expr[1])
-            self.expression(expr[2])
+            self.expression(children[0])
+            self.expression(children[1])
             self.emit('pair')
         elif tag == 'list':
-            for element in expr[1]:
+            count, has_tail = data
+            for element in children[:count]:
                 self.expression(element)
-            if expr[2] is None:
+            if not has_tail:
                 self.emit('push', EMPTY_LIST)
             else:
-                self.expression(expr[2])
-            self.emit('list', len(expr[1]))
+                self.expression(children[-1])
+            self.emit('list', count)
         elif tag == 'field':
-            self.expression(expr[1])
-            self.emit('field', expr[2])
+            self.expression(children[0])
+            self.emit('field', data)
         elif tag in ('record', 'update'):
             if tag == 'update':
-                self.expression(expr[1])
-            for _, value in expr[-1]:
+                self.expression(children[0])
+            keys = data
+            values = children[1:] if tag == 'update' else children
+            for value in values:
                 self.expression(value)
-            self.emit(tag, tuple(key for key, _ in expr[-1]))
+            self.emit(tag, keys)
         elif tag == 'if':
-            self.expression(expr[1])
+            self.expression(children[0])
             other = self.emit('jump_false', None)
-            self.expression(expr[2], tail)
+            self.expression(children[1], tail)
             end = self.emit('jump', None)
             self.patch(other)
-            self.expression(expr[3], tail)
+            self.expression(children[2], tail)
             self.patch(end)
-        elif tag in ('let', 'let_pattern', 'letrec_group'):
-            if tag == 'letrec_group':
-                for _, rhs in expr[1]:
-                    self.expression(rhs)
-                self.emit('bind_rec', tuple(name for name, _ in expr[1]), not tail)
-                body = expr[2]
-            else:
-                self.expression(expr[2])
-                if tag == 'let_pattern':
-                    self.emit('bind_pattern', expr[1], not tail)
-                elif expr[4]:
-                    self.emit('bind_rec', (expr[1],), not tail)
+        elif tag == 'letrec_group':
+            names = data
+            for rhs in children[:-1]:
+                self.expression(rhs)
+            self.emit('bind_rec', names, not tail)
+            self.expression(children[-1], tail)
+            if not tail:
+                self.emit('leave')
+        elif tag in ('let', 'let_pattern'):
+            rhs, body = children
+            if tag == 'let':
+                name, recursive = data
+                self.expression(rhs)
+                if recursive:
+                    self.emit('bind_rec', (name,), not tail)
                 else:
-                    self.emit('bind', expr[1], not tail)
-                body = expr[3]
+                    self.emit('bind', name, not tail)
+            else:
+                self.expression(rhs)
+                self.emit('bind_pattern', data, not tail)
             self.expression(body, tail)
             if not tail:
                 self.emit('leave')
         elif tag == 'match':
-            self.expression(expr[1])
+            self.expression(children[0])
             exits = []
-            for pattern, body in expr[2]:
+            patterns = data
+            for pattern, body in zip(patterns, children[1:]):
                 other = self.emit('try_pattern', pattern, not tail, None)
                 self.expression(body, tail)
                 if not tail:
@@ -133,6 +147,8 @@ class Frame:
 
 
 class FunctionalVM:
+    accepts_typed_ir = True
+
     def __init__(self, fuel):
         self.fuel = fuel
 
