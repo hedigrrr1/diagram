@@ -1,114 +1,93 @@
 #include "sv39.h"
 #include <stddef.h>
-#include <stdint.h>
+#define V UINT64_C(1)
+#define U UINT64_C(16)
+#define A UINT64_C(64)
+#define D UINT64_C(128)
+#define PPN_MASK ((UINT64_C(1)<<44)-1)
+#define PA_LIMIT (UINT64_C(1)<<56)
+#define VPN2 ((DK_VA_CODE>>30)&511u)
+#define VPN1 ((DK_VA_CODE>>21)&511u)
+#define VPN0(v) (((v)>>12)&511u)
+_Static_assert(sizeof(dk_sv39)==DK_SV_TABLES*DK_PAGE_SIZE,"table layout");
+_Static_assert(DK_VA_CODE>>21 == DK_VA_DATA1>>21,"single leaf table");
 
-#define PA_LIMIT (UINT64_C(1) << 56)
-#define V 0x01u
-#define R 0x02u
-#define W 0x04u
-#define X 0x08u
-#define U 0x10u
-#define A 0x40u
-#define D 0x80u
-#define RX (V|R|X|U|A)
-#define RW (V|R|W|U|A|D)
-#define VPN(va,level) (((uint64_t)(va) >> (12 + 9*(level))) & 511u)
-_Static_assert(sizeof(dk_sv39) == DK_PT_BYTES, "Sv39 PMP span");
-_Static_assert(offsetof(dk_sv39,middle) == DK_PAGE_SIZE &&
-               offsetof(dk_sv39,leaf) == 2*DK_PAGE_SIZE, "table page layout");
-_Static_assert(VPN(DK_VA_CODE,2) == VPN(DK_VA_DATA,2) &&
-               VPN(DK_VA_CODE,1) == VPN(DK_VA_DATA,1), "single leaf table");
-
-static int range(uintptr_t base, uint64_t n, uint64_t alignment) {
-    return base && !((uint64_t)base & (alignment-1)) &&
-           (uint64_t)base <= PA_LIMIT-n;
+static int page_ok(uintptr_t a) {
+    return a && !(a & (DK_PAGE_SIZE-1u)) && (uint64_t)a < PA_LIMIT;
 }
-static int separate(uint64_t a, uint64_t n, uint64_t b, uint64_t m) {
-    return a+n <= b || b+m <= a;
+static int tables_ok(uintptr_t a) {
+    return page_ok(a) && (uint64_t)a <= PA_LIMIT-DK_SV_TABLES*DK_PAGE_SIZE;
 }
-static int layout(const dk_sv39 *t, const dk_pages *p, const dk_state *s, uintptr_t code) {
-    uintptr_t base = (uintptr_t)t;
-    uint64_t pt_size = DK_PROCESSES * DK_PT_BYTES;
-    uint64_t pool_size = DK_PAGES * DK_PAGE_SIZE;
-    return dk_pages_match(p,s) && range(base,pt_size,DK_PT_BYTES) &&
-        range(p->base,pool_size,DK_PAGE_SIZE) && range(code,DK_PAGE_SIZE,DK_PAGE_SIZE) &&
-        separate(base,pt_size,p->base,pool_size) && separate(base,pt_size,code,DK_PAGE_SIZE) &&
-        separate(p->base,pool_size,code,DK_PAGE_SIZE);
+static uint64_t pointer(uintptr_t a) { return ((uint64_t)a>>12)<<10 | V; }
+static uint64_t leaf(uintptr_t a,unsigned rwx) {
+    return pointer(a) | U | A | rwx | ((rwx & DK_SV_W) ? D : 0);
 }
-static uint64_t pte(uintptr_t pa, unsigned flags) {
-    return ((uint64_t)pa >> 12 << 10) | flags;
+uintptr_t dk_sv39_data_va(unsigned pid) {
+    return pid==0 ? DK_VA_DATA0 : pid==1 ? DK_VA_DATA1 : 0;
 }
-static uint64_t expected(const dk_sv39 *t, unsigned live, uintptr_t code,
-                         uintptr_t stack, uintptr_t data, unsigned level, unsigned slot) {
-    if (!live) return 0;
-    if (level == 0 && slot == VPN(DK_VA_CODE,2)) return pte((uintptr_t)t->middle,V);
-    if (level == 1 && slot == VPN(DK_VA_CODE,1)) return pte((uintptr_t)t->leaf,V);
-    if (level != 2) return 0;
-    if (slot == VPN(DK_VA_CODE,0)) return pte(code,RX);
-    if (slot == VPN(DK_VA_STACK,0)) return pte(stack,RW);
-    if (slot == VPN(DK_VA_DATA,0) && data) return pte(data,RW);
+uint64_t dk_sv39_satp(uintptr_t physical) {
+    return tables_ok(physical) ? (UINT64_C(8)<<60) | ((uint64_t)physical>>12) : 0;
+}
+static int disjoint(uintptr_t a, uintptr_t b, uintptr_t bytes_a, uintptr_t bytes_b) {
+    /* Callers bound the endpoints before checking. */
+    return a+bytes_a<=b || b+bytes_b<=a;
+}
+static int inputs(uintptr_t physical,const dk_pages *pages,const dk_state *caps,unsigned pid,uintptr_t code) {
+    if (!tables_ok(physical) || !page_ok(code) || !dk_pages_match(pages,caps) || pid>=DK_PROCESSES ||
+        caps->proc[pid].status!=DK_LIVE || !page_ok(pages->base) ||
+        (uint64_t)pages->base > PA_LIMIT-DK_PAGES*DK_PAGE_SIZE) return 0;
+    return disjoint(physical,code,sizeof(dk_sv39),DK_PAGE_SIZE) &&
+        disjoint(physical,pages->base,sizeof(dk_sv39),DK_PAGES*DK_PAGE_SIZE) &&
+        disjoint(code,pages->base,DK_PAGE_SIZE,DK_PAGES*DK_PAGE_SIZE);
+}
+static uint64_t expected(unsigned level,unsigned i,uintptr_t physical,uintptr_t code,
+                         uintptr_t stack,uintptr_t data,unsigned pid) {
+    if (level==0) return i==VPN2 ? pointer(physical+DK_PAGE_SIZE) : 0;
+    if (level==1) return i==VPN1 ? pointer(physical+2*DK_PAGE_SIZE) : 0;
+    if (i==VPN0(DK_VA_CODE)) return leaf(code,DK_SV_R|DK_SV_X);
+    if (i==VPN0(DK_VA_STACK)) return leaf(stack,DK_SV_R|DK_SV_W);
+    if (data && i==VPN0(dk_sv39_data_va(pid))) return leaf(data,DK_SV_R|DK_SV_W);
     return 0;
 }
-int dk_sv39_sync(dk_sv39 t[DK_PROCESSES], const dk_pages *p,
-                 const dk_state *s, uintptr_t code) {
-    if (!layout(t,p,s,code)) return 0;
-    for (unsigned pid=0; pid<DK_PROCESSES; ++pid) {
-        dk_sv39 *a = &t[pid];
-        for (unsigned i=0; i<DK_PT_ENTRIES; ++i)
-            a->root[i]=a->middle[i]=a->leaf[i]=a->padding[i]=0;
-        if (s->proc[pid].status != DK_LIVE) continue;
-        uintptr_t stack=dk_pages_find(p,pid,DK_PAGE_STACK_KIND);
-        uintptr_t data=dk_pages_find(p,pid,DK_PAGE_DATA_KIND);
-        a->root[VPN(DK_VA_CODE,2)] = pte((uintptr_t)a->middle,V);
-        a->middle[VPN(DK_VA_CODE,1)] = pte((uintptr_t)a->leaf,V);
-        a->leaf[VPN(DK_VA_CODE,0)] = pte(code,RX);
-        a->leaf[VPN(DK_VA_STACK,0)] = pte(stack,RW);
-        if (data) a->leaf[VPN(DK_VA_DATA,0)] = pte(data,RW);
-    }
-    return dk_sv39_validate(t,p,s,code);
-}
-int dk_sv39_validate(const dk_sv39 t[DK_PROCESSES], const dk_pages *p,
-                     const dk_state *s, uintptr_t code) {
-    if (!layout(t,p,s,code)) return 0;
-    for (unsigned pid=0; pid<DK_PROCESSES; ++pid) {
-        const dk_sv39 *a = &t[pid];
-        const uint64_t *levels[] = {a->root,a->middle,a->leaf,a->padding};
-        unsigned live=s->proc[pid].status == DK_LIVE;
-        uintptr_t stack=dk_pages_find(p,pid,DK_PAGE_STACK_KIND);
-        uintptr_t data=dk_pages_find(p,pid,DK_PAGE_DATA_KIND);
-        for (unsigned level=0; level<4; ++level)
-            for (unsigned slot=0; slot<DK_PT_ENTRIES; ++slot)
-                if (levels[level][slot] != expected(a,live,code,stack,data,level,slot)) return 0;
-    }
+int dk_sv39_build(dk_sv39 *t,uintptr_t physical,const dk_pages *pages,const dk_state *caps,unsigned pid,uintptr_t code) {
+    if (!t || !inputs(physical,pages,caps,pid,code)) return 0;
+    uintptr_t stack=dk_pages_find(pages,pid,DK_PAGE_STACK_KIND), data=dk_pages_find(pages,pid,DK_PAGE_DATA_KIND);
+    for (unsigned l=0;l<DK_SV_TABLES;++l)
+        for (unsigned i=0;i<DK_SV_ENTRIES;++i) t->entry[l][i]=expected(l,i,physical,code,stack,data,pid);
     return 1;
 }
-int dk_sv39_plan(const dk_sv39 t[DK_PROCESSES], const dk_pages *p,
-                 const dk_state *s, unsigned pid, uintptr_t code, dk_sv39_pmp *out) {
-    dk_pmp base;
-    if (!out || !dk_sv39_validate(t,p,s,code) || !dk_pmp_plan(p,pid,code,&base)) return 0;
-    uintptr_t root=(uintptr_t)&t[pid];
-    uintptr_t napot=(root>>2) | ((DK_PT_BYTES>>3)-1u);
-    *out=(dk_sv39_pmp){{base.addr[0],base.addr[1],base.addr[2],napot},
-                     base.cfg | ((uintptr_t)DK_PT_READ_NAPOT<<24),
-                     DK_SATP_SV39 | ((uint64_t)root>>12)};
+int dk_sv39_validate(const dk_sv39 *t,uintptr_t physical,const dk_pages *pages,const dk_state *caps,unsigned pid,uintptr_t code) {
+    if (!t || !inputs(physical,pages,caps,pid,code)) return 0;
+    uintptr_t stack=dk_pages_find(pages,pid,DK_PAGE_STACK_KIND), data=dk_pages_find(pages,pid,DK_PAGE_DATA_KIND);
+    for (unsigned l=0;l<DK_SV_TABLES;++l)
+        for (unsigned i=0;i<DK_SV_ENTRIES;++i)
+            if (t->entry[l][i]!=expected(l,i,physical,code,stack,data,pid)) return 0;
     return 1;
 }
-dk_reply dk_sv39_call(dk_sv39 t[DK_PROCESSES], dk_pages *p, dk_state *s,
-                      uintptr_t code, unsigned pid, uint64_t op, uint64_t a, uint64_t b) {
-    if (!dk_sv39_validate(t,p,s,code)) return (dk_reply){DK_CORRUPT,0};
-    if (pid>=DK_PROCESSES || s->proc[pid].status!=DK_LIVE) return (dk_reply){DK_CLOSED,0};
+int dk_sv39_translate(const dk_sv39 *t,uintptr_t physical,uint64_t va,unsigned access,uintptr_t *pa) {
+    if (!t || !pa || !tables_ok(physical) || va >= (UINT64_C(1)<<38) ||
+        (access!=DK_SV_R && access!=DK_SV_W && access!=DK_SV_X)) return 0;
+    unsigned l2=(unsigned)((va>>30)&511), l1=(unsigned)((va>>21)&511), l0=(unsigned)((va>>12)&511);
+    if (t->entry[0][l2]!=pointer(physical+DK_PAGE_SIZE) ||
+        t->entry[1][l1]!=pointer(physical+2*DK_PAGE_SIZE)) return 0;
+    uint64_t e=t->entry[2][l0], flags=e&1023;
+    if (e>>54 || !(flags&V) || !(flags&U) || !(flags&A) || !(flags&access) ||
+        (flags&~(V|U|A|D|DK_SV_R|DK_SV_W|DK_SV_X)) ||
+        ((flags&DK_SV_W) && (!(flags&DK_SV_R) || !(flags&D))) ||
+        ((flags&DK_SV_W) && (flags&DK_SV_X))) return 0;
+    uint64_t a=((e>>10)&PPN_MASK)<<12 | (va&4095);
+    if (a>UINTPTR_MAX) return 0;
+    *pa=(uintptr_t)a; return 1;
+}
+dk_reply dk_sv39_call(dk_pages *pages,dk_state *caps,unsigned pid,uint64_t op,uint64_t a,uint64_t b) {
+    if (!dk_pages_match(pages,caps)) return (dk_reply){DK_CORRUPT,0};
+    if (pid>=DK_PROCESSES || caps->proc[pid].status!=DK_LIVE) return (dk_reply){DK_CLOSED,0};
     if (op==DK_PAGE_FREE) {
-        if (a!=DK_VA_DATA) return (dk_reply){DK_BAD_HANDLE,0};
-        a=dk_pages_find(p,pid,DK_PAGE_DATA_KIND);
-        if (!a) return (dk_reply){DK_BAD_HANDLE,0};
+        uintptr_t data=dk_pages_find(pages,pid,DK_PAGE_DATA_KIND);
+        if (!data || a!=dk_sv39_data_va(pid)) return (dk_reply){DK_BAD_HANDLE,0};
+        a=data;
     }
-    dk_reply r=dk_machine_call(p,s,pid,op,a,b);
-    if (!dk_sv39_sync(t,p,s,code)) return (dk_reply){DK_CORRUPT,0};
-    if (op==DK_PAGE_ALLOC && r.status==DK_OK) r.value=DK_VA_DATA;
+    dk_reply r=dk_machine_call(pages,caps,pid,op,a,b);
+    if (op==DK_PAGE_ALLOC && r.status==DK_OK) r.value=dk_sv39_data_va(pid);
     return r;
-}
-int dk_sv39_terminate(dk_sv39 t[DK_PROCESSES], dk_pages *p, dk_state *s,
-                     uintptr_t code, unsigned pid, unsigned status, uint64_t value) {
-    return dk_sv39_validate(t,p,s,code) && dk_machine_terminate(p,s,pid,status,value) &&
-           dk_sv39_sync(t,p,s,code);
 }

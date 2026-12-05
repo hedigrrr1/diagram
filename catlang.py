@@ -85,7 +85,7 @@ def snapshot(m):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
-    p.add_argument('--version', action='version', version='diagram-language 3.2.0-alpha1')
+    p.add_argument('--version', action='version', version='diagram-language 3.9.0-alpha1')
     subs = p.add_subparsers(dest='command', required=True)
     for cmd in ('list', 'check', 'inspect', 'cost', 'dot', 'deps', 'effects', 'symbolic', 'rewrite', 'run', 'debug'):
         a = subs.add_parser(cmd)
@@ -198,8 +198,16 @@ def main(argv=None):
         a.add_argument('source')
         if cmd in ('system-run','system-trace'): a.add_argument('--limit',type=int,default=2048)
         if cmd=='system-verify': a.add_argument('trace')
+    a=subs.add_parser('kernel-check',help='check a closed paired systems program (.dsk)'); a.add_argument('source')
+    a=subs.add_parser('kernel-emit',help='emit checked RV64 user assembly'); a.add_argument('source'); a.add_argument('role',choices=['parent','child'])
     args = p.parse_args(argv)
     try:
+        if args.command in ('kernel-check','kernel-emit'):
+            from kernel_lang import compile_source, emit_assembly
+            with DiskPath(args.source).open('r',encoding='ascii') as f: source=f.read(16385)
+            if args.command=='kernel-check': show(compile_source(source).report())
+            else: print(emit_assembly(source,args.role),end='')
+            return 0
         if args.command.startswith('system-'):
             from system_vm import Spec, Machine as SystemMachine, verify_trace, loads as system_loads, MAX_FILE
             def read_bounded(path):

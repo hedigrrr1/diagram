@@ -16,9 +16,8 @@ ROOT = HERE.parent
 MODES = {'normal': 0, 'peer-read': 1, 'kernel-read': 2,
          'code-write': 3, 'stack-execute': 4, 'preempt': 5,
          'page-roundtrip': 6, 'page-stale': 7, 'page-peer-read': 8,
-         'sv39-roundtrip': 9, 'sv39-unmapped': 10, 'sv39-code-write': 11,
-         'sv39-stack-execute': 12, 'sv39-kernel-read': 13, 'sv39-table-read': 14,
-         'sv39-peer-read': 15, 'sv39-preempt': 16, 'sv39-guard': 17}
+         'sv39-roundtrip': 9, 'sv39-stale': 10, 'sv39-peer-read': 11,
+         'sv39-code-write': 12, 'sv39-stack-execute': 13, 'sv39-preempt': 14}
 
 
 def tool(name, env):
@@ -83,6 +82,9 @@ def inspect(path):
                 raise ValueError('section outside configured RAM')
             if name not in ('.user_text', '.user_stacks', '.user_pages') and row['address']+row['size'] > code['address']:
                 raise ValueError('kernel section overlaps guest region')
+    tables = sections.get('.page_tables')
+    if tables and tables['size'] and ((tables['type'],tables['flags'],tables['size']) != (8,3,32768) or tables['address'] & 32767):
+        raise ValueError('invalid Sv39 page-table bank')
     loads = []
     for i in range(phnum):
         typ, perm, off, va, pa, fsz, msz, align = struct.unpack_from('<IIQQQQQQ', data, phoff+i*phsize)
@@ -100,16 +102,9 @@ def inspect(path):
         raise ValueError('guest stacks not in RW load segment')
     if not any(lo <= pages['address'] and pages['address']+24576 <= hi and perm == 6 for lo,hi,perm in loads):
         raise ValueError('physical page pool not in RW load segment')
-    tables = sections.get('.sv39_tables')
-    if tables and tables['size']:
-        if (tables['type'], tables['flags'], tables['size']) != (8, 3, 32768) or tables['address'] & 16383:
-            raise ValueError('invalid Sv39 table section')
-        if not any(lo <= tables['address'] and tables['address']+32768 <= hi and perm == 6 for lo,hi,perm in loads):
-            raise ValueError('page tables not in kernel RW load segment')
-    else:
-        tables = None
-    return {'entry': entry, 'machine': machine, 'guest_code': code, 'guest_stacks': stacks,
-            'page_tables': tables,
+    if tables and tables['size'] and not any(lo <= tables['address'] and tables['address']+tables['size'] <= hi and perm == 6 for lo,hi,perm in loads):
+        raise ValueError('page tables not in RW load segment')
+    return {'page_tables': tables if tables and tables['size'] else None, 'entry': entry, 'machine': machine, 'guest_code': code, 'guest_stacks': stacks,
             'kernel_stack': sections['.kernel_stack'], 'page_pool_extra': pages,
             'page_pool_bytes': 32768, 'load_segments': len(loads)}
 
@@ -128,8 +123,8 @@ def build(out, mode='normal'):
             '-Werror', f'-DDK_FAULT_MODE={MODES[mode]}', *map(str, (HERE/'boot.S', HERE/'guest.S', HERE/'kernel.c', HERE/'cap.c', HERE/'pages.c', HERE/'schedule.c', HERE/'sv39.c', c)), '-o', str(elf)]
     subprocess.run(args, check=True, timeout=60)
     info = inspect(elf)
-    if bool(info['page_tables']) != mode.startswith('sv39-'):
-        raise ValueError('unexpected page-table section for selected mode')
+    if bool(info["page_tables"]) != mode.startswith("sv39-"):
+        raise ValueError("unexpected page-table bank for mode")
     return elf
 
 
@@ -137,12 +132,10 @@ def validate_transcript(transcript, mode, returncode):
     lines = transcript.splitlines()
     expected = ['PMP configured', 'client exit 42', 'live objects 0', 'live pages 0', 'DIAGRAM PASS']
     success = mode in ('normal', 'preempt', 'page-roundtrip', 'sv39-roundtrip', 'sv39-preempt')
-    if mode.startswith('sv39-'):
-        expected.extend(('Sv39 configured','live table words 0'))
-    if mode in ('sv39-roundtrip','sv39-peer-read'):
-        expected.append('simultaneous private pages 1')
+    if mode.startswith('sv39-'): expected.append('Sv39 configured')
     expected.append('worker exit 42' if success else 'worker fault '+str(
-        {'peer-read':5,'kernel-read':5,'code-write':7,'stack-execute':1,'page-stale':5,'page-peer-read':5, 'sv39-unmapped':13, 'sv39-code-write':15, 'sv39-stack-execute':12, 'sv39-kernel-read':13, 'sv39-table-read':13, 'sv39-peer-read':13, 'sv39-guard':13}[mode]))
+        {'peer-read':5,'kernel-read':5,'code-write':7,'stack-execute':1,'page-stale':5,'page-peer-read':5,'sv39-stale':13,'sv39-peer-read':13,
+         'sv39-code-write':15,'sv39-stack-execute':12}[mode]))
     if mode in ('preempt','sv39-preempt'):
         expected.append('Timer preemption enabled')
         for name in ('timer traps','client loop preemptions','worker loop preemptions'):

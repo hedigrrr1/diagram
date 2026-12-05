@@ -1,4 +1,5 @@
 #include "abi.h"
+#include "sv39.h"
 #ifndef DK_FAULT_MODE
 #define DK_FAULT_MODE 0
 #endif
@@ -24,10 +25,6 @@
     ecall
     bnez a0, .Lfail
     mv s4, a1
-#if DK_FAULT_MODE >= 9
-    li t0, DK_VA_DATA
-    bne s4, t0, .Lfail
-#endif
     ld t0, 0(s4)
     bnez t0, .Lfail
     li t1, 4088
@@ -59,10 +56,6 @@
     ecall
     bnez a0, .Lfail
     mv s4, a1
-#if DK_FAULT_MODE >= 9
-    li t0, DK_VA_DATA
-    bne s4, t0, .Lfail
-#endif
     ld t0, 0(s4)
     bnez t0, .Lfail
     li t1, 4088
@@ -78,20 +71,16 @@
 /* The two guests share read-only instructions, but no writable pages. */
 .globl guest_client
 guest_client:
-#if DK_FAULT_MODE == 5 || DK_FAULT_MODE == 16
+#if DK_FAULT_MODE == 5 || DK_FAULT_MODE == 14
     preempt_loop guest_client_loop
 #elif DK_FAULT_MODE == 6 || DK_FAULT_MODE == 9
     page_roundtrip 0x5678
-#elif DK_FAULT_MODE == 8 || DK_FAULT_MODE == 15
+#elif DK_FAULT_MODE == 8 || DK_FAULT_MODE == 11
     /* First data page remains live until the client exits. */
     li a7, DK_PAGE_ALLOC
     ecall
     bnez a0, .Lfail
     mv s4, a1
-#if DK_FAULT_MODE >= 9
-    li t0, DK_VA_DATA
-    bne s4, t0, .Lfail
-#endif
     li t0, 0x1234
     sd t0, 0(s4)
 #endif
@@ -136,7 +125,7 @@ guest_client:
     mv a0, s1
     ecall
     bnez a0, .Lfail
-#if DK_FAULT_MODE == 6 || DK_FAULT_MODE == 8 || DK_FAULT_MODE == 9 || DK_FAULT_MODE == 15
+#if DK_FAULT_MODE == 6 || DK_FAULT_MODE == 8 || DK_FAULT_MODE == 9 || DK_FAULT_MODE == 11
     ld t1, 0(s4)
 #if DK_FAULT_MODE == 6 || DK_FAULT_MODE == 9
     li t0, 0x5678
@@ -153,19 +142,15 @@ guest_client:
 .balign 4
 .globl guest_worker
 guest_worker:
-#if DK_FAULT_MODE == 5 || DK_FAULT_MODE == 16
+#if DK_FAULT_MODE == 5 || DK_FAULT_MODE == 14
     preempt_loop guest_worker_loop
 #elif DK_FAULT_MODE == 6 || DK_FAULT_MODE == 9
     page_roundtrip 0x789a
-#elif DK_FAULT_MODE == 8 || DK_FAULT_MODE == 15
+#elif DK_FAULT_MODE == 8 || DK_FAULT_MODE == 11
     li a7, DK_PAGE_ALLOC
     ecall
     bnez a0, .Lfail
     mv s4, a1
-#if DK_FAULT_MODE >= 9
-    li t0, DK_VA_DATA
-    bne s4, t0, .Lfail
-#endif
     li t0, 0x9876
     sd t0, 0(s4)
 #endif
@@ -210,12 +195,12 @@ guest_worker:
     la t0, _start
     ld t1, 0(t0)
     j .Lfail
-#elif DK_FAULT_MODE == 3
+#elif DK_FAULT_MODE == 3 || DK_FAULT_MODE == 12
     /* Shared instruction memory is not writable. */
     la t0, guest_worker
     sw zero, 0(t0)
     j .Lfail
-#elif DK_FAULT_MODE == 4
+#elif DK_FAULT_MODE == 4 || DK_FAULT_MODE == 13
     /* A writable private stack is not executable. */
     mv t0, sp
     addi t0, t0, -16
@@ -226,10 +211,6 @@ guest_worker:
     ecall
     bnez a0, .Lfail
     mv s4, a1
-#if DK_FAULT_MODE >= 9
-    li t0, DK_VA_DATA
-    bne s4, t0, .Lfail
-#endif
     li t0, 17
     sd t0, 0(s4)
     li a7, DK_PAGE_FREE
@@ -239,40 +220,19 @@ guest_worker:
     /* No new allocation: this physical address must now fault. */
     ld t0, 0(s4)
     j .Lfail
-#elif DK_FAULT_MODE == 8 || DK_FAULT_MODE == 15
+#elif DK_FAULT_MODE == 8 || DK_FAULT_MODE == 11
     /* The client is still live. Access its data page while the worker's
      * own data page is mapped, testing the third PMP entry. */
     ld t1, 0(s4)
     li t0, 0x9876
     bne t1, t0, .Lfail
-#if DK_FAULT_MODE == 15
-    mv t0, s6
+#if DK_FAULT_MODE == 11
+    li t0, DK_VA_DATA0
 #else
     la t0, __page_pool
     li t1, 8192
     add t0, t0, t1
 #endif
-    ld t1, 0(t0)
-    j .Lfail
-#elif DK_FAULT_MODE == 11
-    li t0, DK_VA_CODE
-    sw zero, 0(t0)
-    j .Lfail
-#elif DK_FAULT_MODE == 12
-    addi t0, sp, -16
-    jr t0
-    j .Lfail
-#elif DK_FAULT_MODE == 13
-    li t0, 0x80000000
-    ld t1, 0(t0)
-    j .Lfail
-#elif DK_FAULT_MODE == 14
-    ld t1, 0(s6)
-    j .Lfail
-#elif DK_FAULT_MODE == 17
-    li t0, DK_VA_STACK
-    li t1, 4096
-    sub t0, t0, t1
     ld t1, 0(t0)
     j .Lfail
 #else

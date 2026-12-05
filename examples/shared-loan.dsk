@@ -1,0 +1,30 @@
+// The child reads a shared word and returns its loan before acknowledging.
+parent {
+    let page = page_new();
+    store(page, 41);
+    let peer = spawn();
+    let channel = open(peer);
+    lend(page, peer, channel);
+    let snapshot = load(page);
+    assert_eq(snapshot, 41);
+    await_return(page, channel);
+    close(channel);
+    let next = add(snapshot, 1);
+    store(page, next);
+    let result = load(page);
+    assert_eq(result, 42);
+    destroy(page);
+    release(peer);
+    join(peer, 42);
+    exit(result);
+}
+child(parent) {
+    let channel = accept(parent);
+    let loan = receive(channel);
+    let value = load(loan);
+    assert_eq(value, 41);
+    let result = add(value, 1);
+    return_loan(loan, channel);
+    await_release();
+    exit(result);
+}

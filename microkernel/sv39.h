@@ -1,38 +1,34 @@
 #ifndef DIAGRAM_KERNEL_SV39_H
 #define DIAGRAM_KERNEL_SV39_H
+/* Small, deliberately fixed Sv39 layout. The physical allocator remains the
+ * authority for ownership. Page tables are rebuilt from that ledger. */
+#define DK_VA_CODE  0x40000000
+#define DK_VA_STACK 0x40002000
+#define DK_VA_DATA0 0x40003000
+#define DK_VA_DATA1 0x40004000
+#ifndef __ASSEMBLER__
+#include <stdint.h>
 #include "pages.h"
+#define DK_SV_ENTRIES 512u
+#define DK_SV_TABLES 3u
+#define DK_SV_BANK_BYTES 32768u
+#define DK_SV_R 2u
+#define DK_SV_W 4u
+#define DK_SV_X 8u
 
-/* Each process receives a 16 KiB aligned region. Only three pages are used
- * as page tables; the fourth is zero padding for a single PMP NAPOT grant. */
-#define DK_PT_ENTRIES 512u
-#define DK_PT_BYTES 16384u
-#define DK_PT_READ_NAPOT 0x19u
-#define DK_SATP_SV39 (UINT64_C(8) << 60)
-
-typedef struct {
-    uint64_t root[DK_PT_ENTRIES], middle[DK_PT_ENTRIES];
-    uint64_t leaf[DK_PT_ENTRIES], padding[DK_PT_ENTRIES];
-} dk_sv39;
-
-typedef struct { uintptr_t addr[4], cfg; uint64_t satp; } dk_sv39_pmp;
-
-/* The table pointer is trusted kernel storage, not a guest-supplied address.
- * Build/check a sparse fixed VA layout from the physical ownership ledger.
- * A non-live slot has no mappings and all of its table words are zero. */
-int dk_sv39_sync(dk_sv39 tables[DK_PROCESSES], const dk_pages *pages,
-                 const dk_state *caps, uintptr_t code);
-int dk_sv39_validate(const dk_sv39 tables[DK_PROCESSES], const dk_pages *pages,
-                     const dk_state *caps, uintptr_t code);
-int dk_sv39_plan(const dk_sv39 tables[DK_PROCESSES], const dk_pages *pages,
-                 const dk_state *caps, unsigned pid, uintptr_t code,
-                 dk_sv39_pmp *out);
-/* Virtual page syscalls return/consume DK_VA_DATA instead of raw PA.
- * Updates to the physical ledger and its derived tables are followed by
- * SFENCE.VMA at the hardware boundary before returning to U-mode. */
-dk_reply dk_sv39_call(dk_sv39 tables[DK_PROCESSES], dk_pages *pages,
-                      dk_state *caps, uintptr_t code, unsigned pid,
+typedef struct { uint64_t entry[DK_SV_TABLES][DK_SV_ENTRIES]; } dk_sv39;
+/* physical is the physical base of these three contiguous table pages.
+ * A host model may supply a synthetic physical address. */
+int dk_sv39_build(dk_sv39 *t, uintptr_t physical, const dk_pages *pages,
+                 const dk_state *caps, unsigned pid, uintptr_t code);
+int dk_sv39_validate(const dk_sv39 *t, uintptr_t physical, const dk_pages *pages,
+                    const dk_state *caps, unsigned pid, uintptr_t code);
+int dk_sv39_translate(const dk_sv39 *t, uintptr_t physical, uint64_t va,
+                     unsigned access, uintptr_t *pa);
+uint64_t dk_sv39_satp(uintptr_t physical);
+uintptr_t dk_sv39_data_va(unsigned pid);
+/* Convert virtual data-page syscall arguments/results at the trusted boundary. */
+dk_reply dk_sv39_call(dk_pages *pages, dk_state *caps, unsigned pid,
                       uint64_t op, uint64_t a, uint64_t b);
-int dk_sv39_terminate(dk_sv39 tables[DK_PROCESSES], dk_pages *pages,
-                     dk_state *caps, uintptr_t code, unsigned pid,
-                     unsigned status, uint64_t value);
+#endif
 #endif

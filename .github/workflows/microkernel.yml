@@ -27,3 +27,81 @@ jobs:
           RISCV_LLD: /usr/bin/ld.lld
       - run: python -m unittest discover -s tests -p test_kernel_pages.py -v
       - run: python -m unittest discover -s tests -p test_sv39.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python microkernel/dynamic/build.py run
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python -m unittest discover -s tests -p test_dynamic_vm.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python microkernel/ipc/build.py run
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python -m unittest discover -s tests -p test_dynamic_ipc.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+  preemptive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y clang lld qemu-system-misc
+      - run: python microkernel/preempt/build.py run
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python -m unittest discover -s tests -p test_dynamic_scheduler.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+
+  sessions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y clang lld qemu-system-misc
+      - run: python -m unittest discover -s tests -p test_sessions.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python microkernel/session/build.py run
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python -m unittest discover -s tests -p test_protocols.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python microkernel/session/build.py run --programmable
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python -m unittest discover -s tests -p test_shared_pages.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python microkernel/session/build.py run --shared
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python -m unittest discover -s tests -p test_kernel_lang.py -v
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
+      - run: python microkernel/session/build.py run --compiled
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld

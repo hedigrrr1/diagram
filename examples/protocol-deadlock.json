@@ -1,0 +1,12 @@
+{
+  "sessions": {
+    "ab": {"client": "a", "server": "b", "protocol": ["!Word"]},
+    "bc": {"client": "b", "server": "c", "protocol": ["!Word"]},
+    "ca": {"client": "c", "server": "a", "protocol": ["!Word"]}
+  },
+  "processes": {
+    "a": [["ca", "?Word"], ["ab", "!Word"]],
+    "b": [["ab", "?Word"], ["bc", "!Word"]],
+    "c": [["bc", "?Word"], ["ca", "!Word"]]
+  }
+}

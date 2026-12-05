@@ -1,0 +1,13 @@
+{
+  "sessions": {
+    "transfer": {
+      "client": "parent",
+      "server": "child",
+      "protocol": ["!Word", "?Bool", "?Word", "!Bool"]
+    }
+  },
+  "processes": {
+    "parent": [["transfer", "!Word"], ["transfer", "?Bool"], ["transfer", "?Word"], ["transfer", "!Bool"]],
+    "child": [["transfer", "?Word"], ["transfer", "!Bool"], ["transfer", "!Word"], ["transfer", "?Bool"]]
+  }
+}

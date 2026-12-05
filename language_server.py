@@ -162,7 +162,7 @@ class Server:
             self.initialized=True
             self.reply(i,{'capabilities':{'textDocumentSync':{'openClose':True,'change':1,'save':True},
                          'completionProvider':{'triggerCharacters':['.']},'hoverProvider':True},
-                         'serverInfo':{'name':'Diagram','version':'3.2.0-alpha1'}}); return
+                         'serverInfo':{'name':'Diagram','version':'3.1.0-alpha1'}}); return
         if not self.initialized:
             if has_id: self.error(i,-32002,'server not initialized')
             return

@@ -1,11 +1,61 @@
 # Changelog
 
+## 3.9.0-alpha1
+
+- Add a closed paired `.dsk` systems frontend with opaque page, child and endpoint bindings, explicit typestate transitions, and a loan/return acknowledgement protocol. Reject writes during loans, token forgery, use after return and incomplete resource lifetimes.
+- Emit RV64 user assembly and ELF pairs using the existing shared-page and session ABI. Expose `kernel-check`, `kernel-emit` and the reusable `guests` build command.
+- Embed the checked example in a new kernel mode with an exact boot contract. Retain all earlier images.
+- Add ten tests, including actual compiled guest byte execution through a test-only instruction oracle, using the C ledger and software translation under 80 randomized schedules. QEMU and mechanized refinement remain unverified.
+
+## 3.8.0-alpha1
+
+- Add a bounded shared-page extension to the dynamic Sv39 ledger and session kernel, with two shared virtual slots backed by the existing physical pool.
+- Derive read-only and exclusive-write PTEs and PMP permissions from generation-bound owner and loan tokens. Remove mappings on revocation, return and process exit; scrub destroyed frames.
+- Add state-dependent aligned-word and mixed session/memory independence checks, with an explicit revocation obstruction.
+- Cross-build a new kernel and two user ELFs with store-fault and revoked-load-fault boot contracts. Nine new host tests and 103 targeted tests pass; actual QEMU execution remains unverified.
+
+## 3.7.0-alpha1
+
+- Extend the existing session engine with canonical one-to-eight-step Word/Bool descriptors, exact dual acceptance, server-first and consecutive-direction messages. Preserve the legacy fixed protocol ABI.
+- Add a finite script projection checker, descriptor compiler, successful-call schedule and residual cycle witness.
+- Extend state-dependent commutation checks to authorized, nonblocking session sends/receives and shared-cell reads/writes.
+- Add ten tests, including exhaustive validation of all 87,380 descriptors and 256 generated sessions, and a new RV64 guest whose descriptor constants are generated from the example plan. All 94 targeted tests pass. QEMU execution remains unverified.
+
+## 3.6.0-alpha1
+
+- Add a separate RV64 typed-session experiment using the v3.5 scheduler and dynamic IPC core.
+- Enforce a fixed Word/Bool request/reply protocol, generation-bound endpoints, blocking receive, cancellation and close.
+- Add kernel-mediated shared words with exclusive writer tokens, multiple read loans, revocation, fresh-token moves and lifecycle cleanup.
+- Check a sufficient state-dependent independence criterion for authorized reads/writes; demonstrate revocation/read noncommutation.
+- Add eleven host tests and a QEMU CI contract. The new kernel and two guest ELFs cross-build; actual QEMU execution remains unverified.
+
+## 3.5.0-alpha1
+
+- Add a separate dynamic preemptive IPC experiment and a closed-world quiescence experiment, reusing the v3.4 resource transitions.
+- Observe ready processes without mutating suspended calls; resume only the selected ready call. Round-robin selection has a four-decision bound for a continuously ready slot.
+- Handle RV64 machine timer interrupts at the saved PC; preserve register state, arm per-dispatch deadlines, and ignore stale timer assertions.
+- Probe supported ASID bits and use per-slot tags when available, with a global translation fence on every dispatch and a zero-tag fallback.
+- Add ten host tests, including exhaustive selection, dynamic-mask fairness, 1,000 randomized scheduler-state checks, ELF loading and boot transcript validation. Both images cross-build; actual QEMU execution remains unverified.
+
+## 3.4.0-alpha1
+
+- Add a separate integrated dynamic-process capability IPC kernel, retaining all sixteen previous experiments.
+- Add sponsor quotas, exclusive word-capability transfers with fresh tokens, bounded inboxes, revocation, blocking receive/join and direct parent-child authority.
+- Cancel and reap descendants on exit/fault; remove capabilities sponsored or held by terminated generations while preserving the dynamic memory invariant.
+- Add a parent/child RV64 round-trip experiment, a boot transcript checker, nine host tests including 1,200 model-based transitions, and a written joint invariant argument. QEMU execution remains unverified.
+
+## 3.3.0-alpha1
+
+- Add an independent dynamic Sv39 kernel experiment with four reusable process slots, sixteen private physical frames, multiple heap pages and generation-tagged process handles.
+- Add bounded spawn, exit/fault, join and heap transitions, exact root validation, scrubbing and transactional error handling.
+- Load two separately linked RX-only RV64 ELF executables from trusted embedded bytes. Add a parent/child experiment for normal join, stale-handle rejection, peer page-fault isolation and cleanup.
+- Cross-build the new kernel and both user executables; add ten host tests, including 500 model-based lifecycle transitions, and a QEMU CI command. Hardware execution is unverified in the release environment.
+
 ## 3.2.0-alpha1
 
-- Add a checked Sv39 table builder with separate roots and a fixed virtual layout for two guests. Keep the physical frame ledger as the source of mapping authority.
-- Return virtual data addresses from page syscalls in Sv39 mode; check frees against the caller's mapping and rebuild tables on transitions and termination.
-- Combine per-process PMP plans with a read-only page-table grant, SATP readback and global translation-cache invalidation.
-- Add nine Sv39 ELF variants, an independent host table-walk test suite and a specification of mapping/ownership invariants and allocation interchange after abstraction. QEMU boot and hardware validation remain open.
+- Add a restricted Sv39 address-space builder, exact page-table validation, a host translation checker and virtual allocation/free syscall arguments.
+- Install separate roots for the two guests, with RX code, RW private stack and optional RW data, guard holes, PMP-protected page walks and a global translation fence on each dispatch. Clear terminated roots.
+- Add six virtual-memory RV64 experiments and eight host-side tests, including randomized mapping transitions. Emulator execution remains unverified in the release environment.
 
 ## 3.1.0-alpha1
 

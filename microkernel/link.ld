@@ -8,7 +8,7 @@ SECTIONS {
   .bss (NOLOAD) : ALIGN(16) {
     __bss_start = .; *(.bss .bss.* .sbss .sbss.* COMMON) . = ALIGN(16); __bss_end = .;
   }
-  .sv39_tables (NOLOAD) : ALIGN(16384) { KEEP(*(.sv39_tables)) }
+  .page_tables (NOLOAD) : ALIGN(32768) { KEEP(*(.page_tables)) }
   .kernel_stack (NOLOAD) : ALIGN(16) { . += 16384; __kernel_stack_top = .; }
   .user_text : ALIGN(4096) {
     __user_text = .; KEEP(*(.user_text))
@@ -34,4 +34,4 @@ ASSERT(SIZEOF(.user_stacks) == 8192, "two private stack pages")
 ASSERT(ADDR(.user_pages) == ADDR(.user_stacks) + 8192, "contiguous page pool")
 ASSERT(__page_pool_end - __page_pool == 32768, "eight physical pages")
 
-ASSERT(SIZEOF(.sv39_tables) == 0 || SIZEOF(.sv39_tables) == 32768, "two isolated page-table spans")
+ASSERT(SIZEOF(.page_tables) == 0 || SIZEOF(.page_tables) == 32768, "Sv39 table bank size")

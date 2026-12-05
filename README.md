@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-The implementation includes a Python reference interpreter, a portable scalar bytecode VM and a restricted C backend. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), and a data-only structured task format (`.json`).
+The implementation includes a Python reference interpreter, a portable scalar bytecode VM and a restricted C backend. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), a data-only structured task format (`.json`), and a restricted paired systems frontend (`.dsk`).
 
 ## Getting started
 
@@ -240,9 +240,7 @@ a fixed capability object pool, bounded IPC and a statically linked scalar
 service compiled by Diagram. A reserved physical page pool supplies the
 private stacks and optional data pages. The timer experiment adds preemption
 of syscall-free guest loops. The host syscall and page cores are tested
-independently of the hardware-facing code. Sv39 variants use separate page
-table roots, a shared RX code page, private virtual stacks and data pages,
-and unmapped guards.
+independently of the hardware-facing code. Six additional Sv39 variants use per-guest page tables, virtual stack and data addresses, guard pages and virtual page allocation/free.
 
 ```sh
 python3 microkernel/build.py build
@@ -255,13 +253,166 @@ python3 microkernel/build.py run --mode sv39-roundtrip
 
 The build requires RISC-V-capable Clang and LLD; running requires QEMU. See the
 [kernel guide](docs/MICROKERNEL.md) for setup, including Homebrew on macOS. This
-release cross-builds 18 image variants and validates their ELF layouts;
+release cross-builds fifteen image variants and validates their ELF layouts;
 QEMU boot and hardware isolation have not been verified in the release environment.
+
+### Dynamic process experiment
+
+`microkernel/dynamic/` provides a separate bounded Sv39 kernel with four
+process slots, sixteen physical frames, private code/stack pages, four
+optional heap pages per process and generation-tagged process handles. It
+loads two bundled, restricted RX-only RV64 ELF executables, supports spawn,
+allocate, release, exit/fault and join, and rebuilds mappings on lifecycle
+transitions. The earlier capability/IPC and timer experiments remain separate.
+
+```sh
+python3 microkernel/dynamic/build.py build
+python3 microkernel/dynamic/build.py check
+python3 microkernel/dynamic/build.py run
+```
+
+The build and host tests pass; actual QEMU execution is not yet verified in
+the release environment. See [dynamic process semantics](docs/V33_SEMANTICS.md).
+
+### Dynamic capability IPC experiment
+
+`microkernel/ipc/` integrates the dynamic Sv39 memory core with move-only
+word capabilities. Processes may send to direct parents or children, with a
+one-object inbox per receiver, sponsor quotas, fresh use tokens on transfer,
+and sponsor-controlled revocation. Receive and join suspend the caller;
+termination cancels and reaps descendants, destroys affected capabilities
+and scrubs private frames. The guest pair exercises a round trip, revocation,
+stale token/handle rejection and blocked-child cleanup.
+
+```sh
+python3 -m unittest discover -s tests -p test_dynamic_ipc.py -v
+python3 microkernel/ipc/build.py build
+python3 microkernel/ipc/build.py check
+python3 microkernel/ipc/build.py run
+```
+
+See [dynamic IPC semantics](docs/V34_SEMANTICS.md) for the syscall contract,
+joint invariant and written proof. The C core and cross-build are tested;
+QEMU execution remains unverified. This is a cooperative, single-hart
+experiment with a single message kind, not a general session-typed runtime.
+
+### Preemptive dynamic IPC and quiescence
+
+`microkernel/preempt/` reuses the dynamic Sv39 and capability ledger in a
+separate single-hart experiment. A read-only readiness scan identifies live
+processes whose suspended receive/join can complete. The round-robin
+scheduler resumes only the selected process and arms a machine timer at
+dispatch. ASID tags are selected from the hardware-supported low bits; a full
+translation fence is retained on every dispatch, including slot reuse.
+
+```sh
+python3 -m unittest discover -s tests -p test_dynamic_scheduler.py -v
+python3 microkernel/preempt/build.py build
+python3 microkernel/preempt/build.py check
+python3 microkernel/preempt/build.py run
+```
+
+The two boot contracts check preemption in syscall-free guest loops during
+an IPC round trip, and detection/cleanup of a closed system with no runnable
+process. Boot uses QEMU virtual instruction-count time. The host scheduler
+tests and cross-builds pass; actual QEMU boot remains unverified. See
+[preemptive scheduling semantics](docs/V35_SEMANTICS.md).
+
+### Typed session and shared-cell experiment
+
+`microkernel/session/` enforces finite dual communication protocols over
+64-bit words and Booleans. Each descriptor contains up to eight messages,
+with sender and payload type specified per message. The earlier fixed
+request/reply ABI remains supported. Endpoint tokens are bound to process
+generations; receive can block, and cancellation wakes suspended receivers.
+Shared words remain kernel-private, with exclusive writer tokens and read
+loans. A mixed session/cell independence checker admits selected currently
+successful actions on distinct resources, and rejects authority changes.
+
+`protocols.py` validates local session projections, generates canonical
+endpoint descriptors and checks completion dependencies of finite scripts.
+It returns a legal successful-call schedule or a residual dependency cycle.
+
+```sh
+python3 protocols.py examples/protocol-plan.json
+python3 protocols.py examples/protocol-deadlock.json
+python3 -m unittest discover -s tests -p test_protocols.py -v
+python3 microkernel/session/build.py build --programmable
+python3 microkernel/session/build.py run --programmable
+```
+
+The programmable guest uses constants generated from the JSON plan and a
+hand-written assembly implementation. The fixed experiment is still built
+without `--programmable`. See [finite protocol semantics](docs/V37_SEMANTICS.md)
+and [shared-cell semantics](docs/V36_SEMANTICS.md). Host tests and cross-builds
+pass; QEMU boot has not been verified locally. This is a finite runtime
+protocol system, not general static session typing or direct shared-page
+mapping.
+
+### Capability-controlled shared pages
+
+The `--shared` session-kernel mode adds two virtual shared-page slots backed
+by the existing sixteen-frame pool. An owner has a read/write mapping until
+it lends read permission; then the owner and all readers have read-only
+mappings. Return, revocation and process termination remove reader mappings.
+The last reader's departure restores the owner's write access. Every dispatch
+reinstalls PMP and the Sv39 root and globally invalidates translations. Loan
+identifiers are generation-bound and are not reused.
+
+```sh
+python3 -m unittest discover -s tests -p test_shared_pages.py -v
+python3 microkernel/session/build.py build --shared
+python3 microkernel/session/build.py run --shared
+```
+
+The guest distributes read-loan tokens over a typed session, attempts a store
+through a read loan and a load through an address retained after revocation.
+A finite checker also classifies independent aligned shared-word accesses and
+mixed word/session/cell actions. See [the invariant and interference
+conditions](docs/V38_SEMANTICS.md). Host checks and cross-builds pass; QEMU boot
+is not verified locally. Shared pages are bounded, non-executable and
+single-hart; the raw addresses are not temporally safe capabilities.
+
+### Compiled systems programs
+
+The `.dsk` frontend checks a closed parent/child pair before emitting RV64
+assembly. Page ownership is tracked through allocation, lending, return and
+destruction; the writer is frozen while its reader has a loan. The child can
+only obtain the loan from the paired session. There are no raw pointer or
+integer-to-capability casts in this source fragment.
+
+```text
+let page = page_new();
+store(page, 41);
+let peer = spawn();
+let channel = open(peer);
+lend(page, peer, channel);
+await_return(page, channel);
+```
+
+The full example is [shared-loan.dsk](examples/shared-loan.dsk). It returns the
+loan before acknowledging, closes the session, restores write access and
+joins the child. Both roles compile to standalone RX-only ELF guests.
+
+```sh
+python3 catlang.py kernel-check examples/shared-loan.dsk
+python3 catlang.py kernel-emit examples/shared-loan.dsk parent
+python3 microkernel/session/build.py guests --source examples/shared-loan.dsk
+python3 microkernel/session/build.py build --compiled
+python3 microkernel/session/build.py run --compiled
+```
+
+The first command prints the typing transitions. `guests` accepts other
+checked pairs; `--compiled` embeds the fixed demonstration in the existing
+shared-page kernel. Tests interpret the emitted guest bytes with the actual
+C resource ledger and software address translation. Hardware boot still
+requires QEMU. See [the language/ABI contract](docs/V39_SEMANTICS.md).
 
 ## Implementation
 
 | File | Responsibility |
 | --- | --- |
+| `kernel_lang.py` | Restricted paired systems type checker and RV64 assembly emitter |
 | `syntax.py`, `functional.py`, `lower.py` | Parsing, typing, functional evaluation and lowering |
 | `core.py`, `graph.py` | Typed diagrams, graph equality and evaluation |
 | `effects.py`, `permissions.py` | Finite resource state, protected permissions and footprints |
@@ -269,7 +420,7 @@ QEMU boot and hardware isolation have not been verified in the release environme
 | `rewriting.py`, `replay_cache.py` | Checked graph rules, bounded optimization and history-transparent evaluation |
 | `history.py` | Checkpoints and incremental re-execution |
 | `audit.py`, `scalar.py` | Full-state execution oracle, trace certificates, finite audits and exact decimal conversion |
-| `microkernel/` | RV64 boot, traps, PMP, Sv39 page tables, page allocation, timer experiment and capability syscalls |
+| `microkernel/` | RV64 boot, traps, PMP, Sv39, page allocation, timer experiment and capability syscalls |
 | `system_vm.py` | Capability machine, virtual resources, typed syscalls and supervisor replay |
 | `rpc.py`, `distributed.py` | Typed scalar RPC, durable inbox, distributed plans and finite capability escrow |
 | `tasks.py` | Typed task programs, bounded channels, futures, causal replay and schedule exploration |
@@ -305,12 +456,19 @@ QEMU boot and hardware isolation have not been verified in the release environme
 - [RV64 kernel guide](docs/MICROKERNEL.md)
 - [Capability core and hardware boundary](docs/V30_SEMANTICS.md)
 - [Physical page ownership and scheduling](docs/V31_SEMANTICS.md)
-- [Sv39 address spaces](docs/V32_SEMANTICS.md)
+- [Sv39 address-space semantics](docs/V32_SEMANTICS.md)
+- [Dynamic processes and ELF loading](docs/V33_SEMANTICS.md)
+- [Integrated dynamic IPC](docs/V34_SEMANTICS.md)
+- [Preemptive scheduling](docs/V35_SEMANTICS.md)
+- [Typed sessions and shared words](docs/V36_SEMANTICS.md)
+- [Finite programmable protocols and scheduling](docs/V37_SEMANTICS.md)
+- [Shared Sv39 page mappings and interference](docs/V38_SEMANTICS.md)
+- [Compiled systems fragment and ABI](docs/V39_SEMANTICS.md)
 - [Development roadmap](docs/ROADMAP_STATUS.md)
 - [Changelog](CHANGELOG.md)
 
 ## Status
 
-Version 3.2.0-alpha1 adds sparse Sv39 address spaces for two static guests. The images have not yet been boot-tested. General virtual-memory management and dynamic process creation remain open. The separate Python system VM uses static boot processes, exclusive handles, a capability-addressed virtual file store and atomic simulated syscalls. Process creation, path-based persistent filesystems, hardware isolation, real device access and kernel refinement are not implemented in that VM. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. Native compilation is restricted to pure scalar graphs; general native functional execution, effectful native code, arbitrary foreign imports and general kernel integration are not implemented. Distributed execution is restricted to trusted loopback RPC for pure scalar services; the capability escrow is a separate simulator. There is no multi-host deployment, authenticated transport, distributed consensus or real remote capability authority.
+Version 3.9.0-alpha1 adds a restricted systems frontend compiling paired resource-aware programs to RV64 guests. It checks ownership transitions and the fixed loan/return protocol; it does not compile arbitrary .cat or .df programs to kernel calls. The v3.8 shared-page model retains its generation-bound loans and state-dependent interference checks. The original shared cells remain kernel-mediated; shared-page mappings are a separate compile-time mode. The new and earlier images have not been boot-tested in this environment. General virtual allocation, unrestricted executable loading, selective ASID invalidation, general IPC protocols, process priorities, multicore execution and hardware refinement remain open. The separate Python system VM uses static boot processes, exclusive handles, a capability-addressed virtual file store and atomic simulated syscalls. Process creation, path-based persistent filesystems, hardware isolation, real device access and kernel refinement are not implemented in that VM. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O in the reference-language interpreters are simulated; the separate systems fragment targets the experimental kernel ABI. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. The scalar C backend remains pure; the separate .dsk backend emits a restricted effectful RV64 fragment. General native functional execution, arbitrary foreign imports and general kernel integration are not implemented. Distributed execution is restricted to trusted loopback RPC for pure scalar services; the capability escrow is a separate simulator. There is no multi-host deployment, authenticated transport, distributed consensus or real remote capability authority.
 
 The module system currently supports local dependencies rather than a package registry. Functional modules export one value and cannot expose nominal algebraic types. The editor integration is limited to syntax highlighting and basic language-server features.

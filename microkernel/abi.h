@@ -12,13 +12,6 @@
 #define DK_COMPUTE 9
 #define DK_PAGE_ALLOC 10
 #define DK_PAGE_FREE 11
-/* The same virtual addresses are used by both Sv39 guests. Unmapped
- * pages between the regions serve as guards. These constants are also
- * usable directly by the assembly. */
-#define DK_VA_CODE 0x40000000
-#define DK_VA_STACK 0x40002000
-#define DK_VA_STACK_TOP 0x40003000
-#define DK_VA_DATA 0x40004000
 #define DK_OK 0
 #define DK_BLOCK 1
 #define DK_BAD_HANDLE 2
