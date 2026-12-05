@@ -1,6 +1,6 @@
 # Finite graph composition and execution certificates
 
-This release strengthens the finite graph model. It does not extend
+This release candidate strengthens the finite graph model. It does not extend
 these results to the functional evaluator, general task programs, native code,
 external I/O or distributed processes. The arguments below are written proofs
 about the specified model; they have not been mechanized in a proof assistant.
@@ -251,12 +251,11 @@ value-level conversion and does not disable any global safety setting.
 
 ## 7. Reproduction and status
 
-Run `python3.12 benchmarks/audit_suite.py` to reproduce the five finite audits
-in [AUDIT_RESULTS.json](AUDIT_RESULTS.json), and `python3.12 -m unittest discover
--s tests -q` for the regression suite. The suite also checks the composition
+Run `python3 benchmarks/audit_suite.py` to reproduce the five finite audits in
+[AUDIT_RESULTS.json](AUDIT_RESULTS.json), and `python3 -m unittest discover -s
+tests -v` for the regression suite. The suite also checks the composition
 counterexample, real conflict preservation, legacy graph serialization, forged
-shared effects and trace tampering. Lean 4.36.0 checks selected denotational,
-permission and rollback theorems in `proofs/Core.lean`. Those definitions are
-smaller than this graph implementation: Propositions 1–4 above remain written
-arguments plus finite computational audits, not Lean theorems. No formal
-verification of the compiler or runtime as a whole has been completed.
+shared effects and trace tampering. This release remains a candidate: neither
+Lean nor Rocq was available during this development pass, no proof-assistant
+claim is made, and no formal verification of the compiler or runtime as a
+whole has been completed.

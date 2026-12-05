@@ -1,0 +1,11 @@
+{
+  "format": "diagram.distributed.v1",
+  "domain": ["Int", "Text"],
+  "stages": [
+    {"worker": "left", "service": "bump", "source": "demo.cat", "definition": "bump", "inputs": [0]},
+    {"worker": "right", "service": "shout", "source": "demo.cat", "definition": "shout", "inputs": [1]},
+    {"worker": "left", "service": "bump", "source": "demo.cat", "definition": "bump", "inputs": [2]}
+  ],
+  "outputs": [4, 3],
+  "codomain": ["Int", "Text"]
+}

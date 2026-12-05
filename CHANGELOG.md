@@ -1,15 +1,48 @@
 # Changelog
 
-## 1.0.0 — research foundations increment
+## 3.2.0-alpha1
 
-- Recomputed inferred effect-order edges during inlining, restoring structural associativity for normalized sequential composition; serialized provenance in graph format v2 while retaining v1 imports.
-- Added an independent full-state graph oracle, concrete trace certificates, CLI auditing and exhaustive bounded schedule/rollback checks for fixed inputs.
-- Published a stable specification for the finite reference core and its observation boundary.
-- Added Lean 4.36.0 proofs for pure denotational laws, selected scalar rewrites, small-step progress and value preservation for a typed integer fragment, and a small permission and rollback model. These proofs do not verify the Python implementation.
-- Made graph causal undo atomic when a later rollback check fails.
-- Tightened shared-cell transition and local optimization-certificate checks; added adversarial resource, rewriting, rollback, trace, and generated compiler tests.
-- Added direct Python comparison to the scalar benchmark with recorded macOS arm64 measurements and native setup costs.
-- Added pinned Lean, differential audit and comparative benchmark CI checks. The wider research-grade roadmap remains open.
+- Add a checked Sv39 table builder with separate roots and a fixed virtual layout for two guests. Keep the physical frame ledger as the source of mapping authority.
+- Return virtual data addresses from page syscalls in Sv39 mode; check frees against the caller's mapping and rebuild tables on transitions and termination.
+- Combine per-process PMP plans with a read-only page-table grant, SATP readback and global translation-cache invalidation.
+- Add nine Sv39 ELF variants, an independent host table-walk test suite and a specification of mapping/ownership invariants and allocation interchange after abstraction. QEMU boot and hardware validation remain open.
+
+## 3.1.0-alpha1
+
+- Allocate and scrub private stacks and data pages from a reserved physical pool. Add page allocation/free syscalls and a combined page/word-capability cleanup boundary.
+- Generate per-guest PMP plans with an optional private data region. Check the plans, allocation invariants, byte contents and syscall responses against a separate host model.
+- Add the two-process scheduler helper and an RV64 timer-preemption experiment, with syscall-free guest loops and PC-specific interrupt counters.
+- Add page round-trip, freed-page and live peer-page fault variants, and extend ELF and boot-contract checks to all nine images. QEMU execution remains unverified.
+
+## 3.0.0-alpha1
+
+- Add a freestanding RV64 kernel experiment with U-mode guests, M-mode traps, PMP configuration and a cooperative single-hart scheduler.
+- Implement a fixed capability object pool, sponsor quotas, local tokens, bounded move-only IPC, explicit syscall errors and cleanup. Link the existing native compiler output as a checked scalar syscall service.
+- Add normal and four fault-test ELF variants, a layout checker, independent host transition tests, a QEMU CI job and a specification of the hardware boundary. Boot execution has not yet been verified in the release environment.
+
+## 2.1.0-alpha1
+
+- Add a separate data-only system VM with statically checked process programs, isolated local slots, exclusive memory and file handles, and finite sponsor and global quotas.
+- Add typed FIFO IPC, move-only capability transfer, read-only file attenuation, explicit blocking and fault cleanup, and bounded scalar bytecode execution.
+- Add trusted supervisor kill and revocation, execution trace replay and global prefix restoration.
+- Add CLI commands, a client/worker example, written invariants and regression tests. Dynamic process creation, hardware isolation and a bootable kernel remain open.
+
+## 2.0.0-alpha1
+
+- Add typed scalar RPC for pre-deployed validated bytecode, with a length-prefixed JSON loopback transport, checked deployment digests and explicit retry outcomes.
+- Store committed requests and responses in a transactional SQLite inbox; replay identical requests across process restarts and reject conflicting IDs.
+- Add typed distributed plans, parallel ready-stage dispatch across workers and stable stage IDs for recovery.
+- Add a finite fractional capability escrow model with idempotent offers and exclusive accept/cancel settlement.
+- Add fault enumeration, subprocess integration tests, protocol documentation and written proofs. Real remote authority, authenticated multi-host transport and mechanization remain open.
+
+## 1.0.0-rc1
+
+- Distinguish explicit precedence from inferred conflicts; recompute inferred edges during inlining, repairing a structural composition associativity defect.
+- Add graph format v2 when inferred edges are present, while accepting v1 graphs with explicit edges.
+- Add a separate full-state graph oracle, concrete trace certificates, exhaustive bounded prefix exploration and cascading undo checks.
+- Require exact shared-cell transition records at commit and reject unexpected world fragments on local operations.
+- Implement exact integer-to-decimal conversion without changing Python-wide conversion limits.
+- Add finite audit fixtures, a composition example, regression tests and a precise verification contract. Proof-assistant mechanization remains open.
 
 ## 0.9.0
 

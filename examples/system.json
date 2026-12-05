@@ -1,0 +1,149 @@
+{
+  "format": "diagram.system.v1",
+  "units": 12,
+  "objects": 4,
+  "bytecode": {
+    "bump": {
+      "format": "diagram.bytecode.v1",
+      "domain": [
+        "Int"
+      ],
+      "codomain": [
+        "Int"
+      ],
+      "outputs": [
+        1
+      ],
+      "code": [
+        {
+          "op": "inc",
+          "src": [
+            0
+          ],
+          "types": [
+            "Int"
+          ],
+          "literal": null
+        }
+      ]
+    }
+  },
+  "channels": {
+    "job": {
+      "sender": [
+        "client",
+        "tx"
+      ],
+      "receiver": [
+        "worker",
+        "rx"
+      ],
+      "type": "Memory",
+      "capacity": 1
+    },
+    "answer": {
+      "sender": [
+        "worker",
+        "tx"
+      ],
+      "receiver": [
+        "client",
+        "rx"
+      ],
+      "type": "Int",
+      "capacity": 1
+    }
+  },
+  "programs": {
+    "client": {
+      "quota": 10,
+      "files": {},
+      "code": [
+        {
+          "op": "const",
+          "dst": "index",
+          "value": 0
+        },
+        {
+          "op": "const",
+          "dst": "value",
+          "value": 41
+        },
+        {
+          "op": "alloc",
+          "dst": "buffer",
+          "size": 2
+        },
+        {
+          "op": "store",
+          "cap": "buffer",
+          "index": "index",
+          "src": "value"
+        },
+        {
+          "op": "send",
+          "endpoint": "tx",
+          "src": "buffer"
+        },
+        {
+          "op": "recv",
+          "endpoint": "rx",
+          "dst": "answer"
+        },
+        {
+          "op": "exit",
+          "values": [
+            "answer"
+          ]
+        }
+      ]
+    },
+    "worker": {
+      "quota": 0,
+      "files": {},
+      "code": [
+        {
+          "op": "recv",
+          "endpoint": "rx",
+          "dst": "buffer"
+        },
+        {
+          "op": "const",
+          "dst": "index",
+          "value": 0
+        },
+        {
+          "op": "load",
+          "cap": "buffer",
+          "index": "index",
+          "dst": "value"
+        },
+        {
+          "op": "compute",
+          "program": "bump",
+          "args": [
+            "value"
+          ],
+          "dst": [
+            "answer"
+          ]
+        },
+        {
+          "op": "drop",
+          "cap": "buffer"
+        },
+        {
+          "op": "send",
+          "endpoint": "tx",
+          "src": "answer"
+        },
+        {
+          "op": "exit",
+          "values": [
+            "answer"
+          ]
+        }
+      ]
+    }
+  }
+}

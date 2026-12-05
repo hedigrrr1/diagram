@@ -85,7 +85,7 @@ def snapshot(m):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
-    p.add_argument('--version', action='version', version='diagram-language 1.0.0')
+    p.add_argument('--version', action='version', version='diagram-language 3.2.0-alpha1')
     subs = p.add_subparsers(dest='command', required=True)
     for cmd in ('list', 'check', 'inspect', 'cost', 'dot', 'deps', 'effects', 'symbolic', 'rewrite', 'run', 'debug'):
         a = subs.add_parser(cmd)
@@ -179,8 +179,79 @@ def main(argv=None):
     a=subs.add_parser('project-init',help='create a local project manifest'); a.add_argument('directory'); a.add_argument('name')
     for cmd in ('project-lock','project-verify'):
         a=subs.add_parser(cmd); a.add_argument('directory',nargs='?',default='.')
+    a=subs.add_parser('rpc-serve',help='serve deployed pure scalar diagrams on loopback')
+    a.add_argument('source'); a.add_argument('name'); a.add_argument('--db',required=True)
+    a.add_argument('--port',type=int,default=8765)
+    a.add_argument('--also',action='append',nargs=2,default=[],metavar=('SOURCE','NAME'))
+    a=subs.add_parser('rpc-call',help='call a pinned scalar deployment, with retry')
+    a.add_argument('source'); a.add_argument('name'); a.add_argument('--service')
+    a.add_argument('--port',type=int,default=8765); a.add_argument('--args',default='[]')
+    a.add_argument('--client',required=True); a.add_argument('--id',required=True)
+    a.add_argument('--attempts',type=int,default=3)
+    a=subs.add_parser('distributed-run',help='run a typed plan over loopback RPC workers')
+    a.add_argument('source'); a.add_argument('--args',default='[]')
+    a.add_argument('--worker',action='append',nargs=2,required=True,metavar=('NAME','PORT'))
+    a.add_argument('--client',required=True); a.add_argument('--id',required=True)
+    a.add_argument('--attempts',type=int,default=3); a.add_argument('--parallel',action='store_true')
+    for cmd in ('system-check','system-run','system-trace','system-verify'):
+        a=subs.add_parser(cmd,help='finite capability-based system VM')
+        a.add_argument('source')
+        if cmd in ('system-run','system-trace'): a.add_argument('--limit',type=int,default=2048)
+        if cmd=='system-verify': a.add_argument('trace')
     args = p.parse_args(argv)
     try:
+        if args.command.startswith('system-'):
+            from system_vm import Spec, Machine as SystemMachine, verify_trace, loads as system_loads, MAX_FILE
+            def read_bounded(path):
+                with DiskPath(path).open('rb') as f: return f.read(MAX_FILE+1)
+            spec=Spec.loads(read_bounded(args.source))
+            if args.command=='system-check': show({'verified':True,'digest':spec.digest()})
+            elif args.command=='system-verify':
+                vm=verify_trace(spec,system_loads(read_bounded(args.trace)))
+                show({'verified':True,**vm.summary()})
+            else:
+                vm=SystemMachine(spec); result=vm.run(args.limit)
+                show(vm.trace() if args.command=='system-trace' else result)
+                if args.command=='system-run' and (result['status']!='complete' or any(p['status']!='exited' for p in result['processes'].values())): return 2
+            return 0
+        if args.command in ('rpc-serve','rpc-call','distributed-run'):
+            import rpc
+            import sqlite3
+            from bytecode import compile as compile_bytecode
+            def deployment(source,name):
+                ds=compile_file(source)
+                if name not in ds: raise DiagramError(f'unknown definition {name}')
+                return compile_bytecode(ds[name])
+            if args.command=='rpc-serve':
+                services={args.name:deployment(args.source,args.name)}
+                for source,name in args.also:
+                    if name in services: raise DiagramError('duplicate deployment name')
+                    services[name]=deployment(source,name)
+                try:
+                    with rpc.Inbox(args.db,services) as inbox, rpc.Worker(args.port,inbox) as server:
+                        print(json.dumps({'host':'127.0.0.1','port':server.server_address[1],
+                                          'services':{n:b.digest() for n,b in services.items()}}),flush=True)
+                        try: server.serve_forever()
+                        except KeyboardInterrupt: pass
+                except sqlite3.Error as e: raise DiagramError(f'RPC storage: {e}') from e
+            elif args.command=='rpc-call':
+                bc=deployment(args.source,args.name)
+                req=rpc.request(args.client,args.id,args.service or args.name,bc,json.loads(args.args))
+                result=rpc.call(lambda r:rpc.tcp_exchange(args.port,r),req,bc,args.attempts)
+                show(result.data())
+                return 0 if result.status=='ok' else 2
+            else:
+                from distributed import read_plan
+                plan=read_plan(args.source); exchanges={}
+                for name,port in args.worker:
+                    rpc.label(name)
+                    if name in exchanges: raise DiagramError('duplicate worker name')
+                    port=int(port)
+                    exchanges[name]=lambda r,p=port:rpc.tcp_exchange(p,r)
+                result=plan.run(json.loads(args.args),exchanges,args.client,args.id,args.attempts,args.parallel)
+                show(result)
+                return 0 if result['status']=='ok' else 2
+            return 0
         if args.command=='debugger':
             from debugger import interact
             ds=compile_file(args.source)
@@ -394,11 +465,11 @@ def main(argv=None):
             m=execute(d,json.loads(args.args),json.loads(DiskPath(args.certificate).read_text()),backend=args.backend); show({'result':m.result()})
         elif args.command == 'inspect':
             show({'name': d.name, 'inputs': [asdict(x) for x in d.inputs],
-                  'nodes': [asdict(x) for x in d.nodes], 'outputs': [asdict(x) for x in d.outputs], 'effect_orders': d.orders})
+                  'nodes': [asdict(x) for x in d.nodes], 'outputs': [asdict(x) for x in d.outputs], 'effect_orders': d.orders, 'inferred_orders': d.inferred_orders})
         elif args.command == 'cost': show(d.cost())
         elif args.command == 'deps': show(d.dependencies())
         elif args.command == 'effects':
-            show({'nodes': [{'node': i, 'reads': sorted(f.reads, key=repr), 'writes': sorted(f.writes, key=repr)} for i,f in d.effects().items()], 'orders': d.orders})
+            show({'nodes': [{'node': i, 'reads': sorted(f.reads, key=repr), 'writes': sorted(f.writes, key=repr)} for i,f in d.effects().items()], 'orders': d.orders, 'inferred_orders': d.inferred_orders})
         elif args.command == 'symbolic': show(d.symbolic())
         elif args.command == 'dot': print(d.dot(), end='')
         elif args.command == 'rewrite':

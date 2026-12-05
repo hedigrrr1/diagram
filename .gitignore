@@ -38,3 +38,15 @@ Thumbs.db
 /native-host
 *.so
 *.dylib
+
+# Local execution trace certificates
+/trace.json
+
+# Local RPC inboxes
+/*.sqlite
+/*.sqlite-journal
+/*.sqlite-wal
+/*.sqlite-shm
+
+# Local system VM trace
+/system-trace.json

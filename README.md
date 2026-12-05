@@ -2,15 +2,6 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 1.0.0 is a scoped research foundations release over v0.9.0. It fixes
-effect-order provenance so normalized composition is associative, provides an
-independent full-state execution oracle and concrete trace checker, and audits
-finite schedules and causal rollback. It also adds a stable finite-core
-specification, Lean proofs for selected model laws, generated compiler
-cross-checks, comparative scalar microbenchmarks, and atomic graph undo. The
-Lean model has no verified refinement to the Python implementation; the
-broader roadmap remains open.
-
 The implementation includes a Python reference interpreter, a portable scalar bytecode VM and a restricted C backend. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), and a data-only structured task format (`.json`).
 
 ## Getting started
@@ -21,20 +12,6 @@ Python 3.10 or later is required. There are no third-party dependencies for the 
 python3 catlang.py run examples/demo.cat independent --args '[4,"hello"]'
 python3 -m unittest discover -s tests -v
 ```
-
-To reproduce the foundations checks on macOS with Python 3.12 and Lean 4.36.0:
-
-```sh
-python3.12 catlang.py project-verify
-python3.12 -m unittest discover -s tests -q
-lean proofs/Core.lean
-python3.12 benchmarks/audit_suite.py
-```
-
-Lean is needed only for the model proofs. Its version is fixed in
-`lean-toolchain`. The Python reference interpreter has no third-party
-runtime dependencies. See the [core specification](docs/CORE_SPEC_1_0.md)
-for the precise scope and the distinction between model proofs and tests.
 
 ## Language
 
@@ -171,6 +148,26 @@ python3 catlang.py native-run examples/rewrite.cat pipeline --args '[2,3,4,true]
 
 Bytecode is validated independently of the graph interpreter. The native backend emits C for pure integer and Boolean diagrams and checks signed 64-bit arithmetic. Overflow causes exact VM fallback by default, or an error in strict mode. It supports compiled shared libraries and a fixed C ABI for trusted host applications. Neither fast backend retains rollback history. See the [backend guide](docs/NATIVE.md) for C output, ahead-of-time compilation and benchmarks.
 
+## Execution verification
+
+The finite graph runtime has a separate full-state execution oracle. `audit`
+compares the patch-based interpreter against that oracle over legal schedule
+prefixes and can check cascading undo against independent replay. Trace
+certificates record the concrete inputs, state and logical execution; the trace
+checker recomputes all records from the supplied initial state.
+
+```sh
+python3 catlang.py audit examples/resources.cat distinct --args '[4,5]' \
+  --world '{"cells":{"left":0,"right":0},"capacity":2}' --rollback
+python3 benchmarks/audit_suite.py
+```
+
+See [Verification tools](docs/VERIFICATION.md) and the
+[finite graph specification](docs/V10_SEMANTICS.md). The audit is bounded and
+reports whether exploration was exhaustive. These checks are not proof-assistant
+verification. Graph precedence distinguishes explicitly imposed edges from
+inferred conflicts; inferred edges are recomputed on specialization.
+
 ## Tools
 
 ```sh
@@ -194,17 +191,87 @@ python3 catlang.py countermodel examples/involution.json
 
 Run `python3 catlang.py --help` for the complete command list. See the [language guide](docs/GUIDE.md) for the syntax, primitives, Python API and additional examples.
 
+## Distributed scalar execution
+
+Pure scalar diagrams can be deployed as typed RPC services on local worker
+processes. The protocol pins a bytecode digest, validates result types and uses
+SQLite to retain committed responses under stable request IDs. Distributed
+plans compose deployed services through typed register dependencies, with an
+optional parallel dispatcher for independent workers. A separate finite escrow
+model checks fractional capability transfer under reordered messages.
+
+```sh
+# Start a worker in a separate terminal.
+python3 catlang.py rpc-serve examples/demo.cat bump --db left.sqlite --port 8765
+# Call the deployed definition.
+python3 catlang.py rpc-call examples/demo.cat bump --port 8765 --client demo --id call1 --args '[4]'
+```
+
+See [Distributed execution](docs/DISTRIBUTED.md) for two-worker plans, recovery,
+protocol limits and the escrow API.
+
+## Capability system VM
+
+A separate finite system VM runs data-only, statically checked processes with
+local capability tables, virtual integer arrays and file objects, finite
+allocation quotas and typed bounded FIFO channels. Handles can be transferred
+between processes without duplication. The supervisor can kill processes,
+revoke objects and replay execution prefixes. Pure computation uses the
+existing validated scalar bytecode format with bounded intermediate values.
+
+```sh
+python3 catlang.py system-check examples/system.json
+python3 catlang.py system-run examples/system.json
+python3 catlang.py system-trace examples/system.json > system-trace.json
+python3 catlang.py system-verify examples/system.json system-trace.json
+```
+
+The example moves a memory handle to a worker, computes 42 from its stored
+value, sends the answer back and reclaims the allocation. See the
+[system VM guide](docs/SYSTEM_VM.md) and [semantics](docs/V21_SEMANTICS.md).
+The VM simulates isolation at the instruction level; it is not a host sandbox
+or a bootable kernel.
+
+## RV64 kernel prototype
+
+`microkernel/` contains a freestanding single-hart RISC-V image with two
+provisioned U-mode guests, a machine-mode trap handler, PMP configuration,
+a fixed capability object pool, bounded IPC and a statically linked scalar
+service compiled by Diagram. A reserved physical page pool supplies the
+private stacks and optional data pages. The timer experiment adds preemption
+of syscall-free guest loops. The host syscall and page cores are tested
+independently of the hardware-facing code. Sv39 variants use separate page
+table roots, a shared RX code page, private virtual stacks and data pages,
+and unmapped guards.
+
+```sh
+python3 microkernel/build.py build
+python3 microkernel/build.py check
+python3 microkernel/build.py run
+python3 microkernel/build.py run --mode preempt
+python3 microkernel/build.py run --mode page-roundtrip
+python3 microkernel/build.py run --mode sv39-roundtrip
+```
+
+The build requires RISC-V-capable Clang and LLD; running requires QEMU. See the
+[kernel guide](docs/MICROKERNEL.md) for setup, including Homebrew on macOS. This
+release cross-builds 18 image variants and validates their ELF layouts;
+QEMU boot and hardware isolation have not been verified in the release environment.
+
 ## Implementation
 
 | File | Responsibility |
 | --- | --- |
 | `syntax.py`, `functional.py`, `lower.py` | Parsing, typing, functional evaluation and lowering |
 | `core.py`, `graph.py` | Typed diagrams, graph equality and evaluation |
-| `audit.py`, `proofs/` | Independent finite-state trace checks and Lean model proofs |
 | `effects.py`, `permissions.py` | Finite resource state, protected permissions and footprints |
 | `certificates.py`, `scheduler.py` | Built-in rewrite and scheduling certificates |
 | `rewriting.py`, `replay_cache.py` | Checked graph rules, bounded optimization and history-transparent evaluation |
 | `history.py` | Checkpoints and incremental re-execution |
+| `audit.py`, `scalar.py` | Full-state execution oracle, trace certificates, finite audits and exact decimal conversion |
+| `microkernel/` | RV64 boot, traps, PMP, Sv39 page tables, page allocation, timer experiment and capability syscalls |
+| `system_vm.py` | Capability machine, virtual resources, typed syscalls and supervisor replay |
+| `rpc.py`, `distributed.py` | Typed scalar RPC, durable inbox, distributed plans and finite capability escrow |
 | `tasks.py` | Typed task programs, bounded channels, futures, causal replay and schedule exploration |
 | `bytecode.py`, `native.py` | Portable typed bytecode, independent validation, direct VM and checked scalar C backend |
 | `include/`, `benchmarks/` | Native ABI header and reproducible scalar benchmarks |
@@ -229,15 +296,21 @@ Run `python3 catlang.py --help` for the complete command list. See the [language
 - [Native translation and arithmetic semantics](docs/V08_SEMANTICS.md)
 - [Modules and tools](docs/ECOSYSTEM.md)
 - [Module and interactive semantics](docs/V09_SEMANTICS.md)
-- [Stable finite core specification 1.0](docs/CORE_SPEC_1_0.md)
-- [Composition, trace and audit semantics](docs/V10_SEMANTICS.md)
+- [Finite graph composition and execution certificates](docs/V10_SEMANTICS.md)
 - [Verification tools](docs/VERIFICATION.md)
-- [v1.0 verification record](docs/V10_VERIFICATION.md)
+- [Distributed execution guide](docs/DISTRIBUTED.md)
+- [Scalar RPC and escrow semantics](docs/V20_SEMANTICS.md)
+- [System VM guide](docs/SYSTEM_VM.md)
+- [Capability machine semantics](docs/V21_SEMANTICS.md)
+- [RV64 kernel guide](docs/MICROKERNEL.md)
+- [Capability core and hardware boundary](docs/V30_SEMANTICS.md)
+- [Physical page ownership and scheduling](docs/V31_SEMANTICS.md)
+- [Sv39 address spaces](docs/V32_SEMANTICS.md)
 - [Development roadmap](docs/ROADMAP_STATUS.md)
 - [Changelog](CHANGELOG.md)
 
 ## Status
 
-Version 1.0.0 remains a research prototype. The task runtime is a finite atomic simulator. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented. Selected properties of a separate finite model are checked in Lean; no refinement proof connects that model to the Python interpreter. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. Native compilation is restricted to pure scalar graphs; general native functional execution, effectful native code, arbitrary foreign imports, distributed runtime and a kernel are not implemented.
+Version 3.2.0-alpha1 adds sparse Sv39 address spaces for two static guests. The images have not yet been boot-tested. General virtual-memory management and dynamic process creation remain open. The separate Python system VM uses static boot processes, exclusive handles, a capability-addressed virtual file store and atomic simulated syscalls. Process creation, path-based persistent filesystems, hardware isolation, real device access and kernel refinement are not implemented in that VM. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. Native compilation is restricted to pure scalar graphs; general native functional execution, effectful native code, arbitrary foreign imports and general kernel integration are not implemented. Distributed execution is restricted to trusted loopback RPC for pure scalar services; the capability escrow is a separate simulator. There is no multi-host deployment, authenticated transport, distributed consensus or real remote capability authority.
 
 The module system currently supports local dependencies rather than a package registry. Functional modules export one value and cannot expose nominal algebraic types. The editor integration is limited to syntax highlighting and basic language-server features.

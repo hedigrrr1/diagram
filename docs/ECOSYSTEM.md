@@ -177,7 +177,7 @@ extension for `.cat` and `.df`. To install it locally on macOS or Linux:
 
 ```sh
 mkdir -p ~/.vscode/extensions
-cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-0.9.0
+cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-2.0.0-alpha1
 ```
 
 Reload VS Code. This extension provides syntax highlighting and brackets, not

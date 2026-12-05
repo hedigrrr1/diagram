@@ -74,7 +74,7 @@ def run_repl(fuel=100000,inp=None,out=None):
     inp=sys.stdin if inp is None else inp; out=sys.stdout if out is None else out
     session=Session(fuel)
     interactive=inp.isatty()
-    if interactive: print('Diagram 0.9.0  (:help for commands)',file=out)
+    if interactive: print('Diagram 3.2.0-alpha1  (:help for commands)',file=out)
     while True:
         if interactive: print('diagram> ',end='',file=out,flush=True)
         try: line=inp.readline()
