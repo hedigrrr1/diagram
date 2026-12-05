@@ -133,6 +133,7 @@ class Unit:
     revision: str | None = None
     pattern_issues: tuple = ()
     plan_info: object = None
+    effect_info: object = None
 
     def evaluate(self,evaluator,cache):
         key=id(self)
@@ -172,7 +173,7 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
         t=fresh_type(inf,t); env[n]=Scheme(frozenset(free(t)),t,v.footprint() if isinstance(v, Plan) else None); vals[n]=v
     for n,u in (dependencies or {}).items():
         if n in env: raise DiagramError(f'duplicate imported name {n}')
-        t=fresh_type(inf,u.type); env[n]=Scheme(frozenset(free(t)),t,u.plan_info)
+        t=fresh_type(inf,u.type); env[n]=Scheme(frozenset(free(t)),t,u.effect_info)
     inferred = inf.apply(inf.infer(e, env, ctors))
     issues = []
     if check_patterns:
@@ -182,7 +183,9 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
             column = offset - source.rfind('\n', 0, offset)
             issues.append({'module': module_name, 'line': line, 'column': column,
                            'kind': kind, 'message': message})
-    return Unit(inferred, e, vals, dict(dependencies or {}), exports, catalog, revision, tuple(issues), inf.plan_info.get(id(e)))
+    effect_info = inf.plan_info.get(id(e))
+    return Unit(inferred, e, vals, dict(dependencies or {}), exports, catalog,
+                revision, tuple(issues), effect_info, effect_info)
 
 
 def with_arguments(unit, args):
@@ -257,7 +260,8 @@ def with_arguments(unit, args):
             raise DiagramError(f'argument {index}: {exc}') from exc
         expr = ('app', expr, arg)
         t = result
-    return Unit(inf.apply(t), expr, constructor_values, {'#entry': unit}, catalog=unit.catalog)
+    return Unit(inf.apply(t), expr, constructor_values, {'#entry': unit},
+                catalog=unit.catalog)
 
 
 def evaluate(unit, fuel=100000, *, engine='interpreter'):

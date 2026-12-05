@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.0-alpha5
+
+- Preserve plan-effect summaries on exported record fields across functional module imports and projections.
+- Add a regression that checks footprint unions across two module boundaries and rejects an imported conflicting tensor.
+
 ## 3.10.0-alpha4
 
 - Join branch-specific known footprints into conservative read/write summaries. Statically check tensors against every footprint possible at a runtime choice.

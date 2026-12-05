@@ -64,3 +64,39 @@ class PublicTypes(unittest.TestCase):
                     plans)
         for engine in ('vm','interpreter'):
             self.assertEqual(evaluate(prepare('let add x y=true in (add(1,2),1+2)'),engine=engine),(True,3))
+
+    def test_imported_record_preserves_plan_function_summaries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            permissions = root/'permissions.cat'
+            permissions.write_text((ROOT/'examples/permissions.cat').read_text())
+            # Exercise summaries through two .df module boundaries and record projection.
+            (root/'plans.df').write_text(
+                'import "permissions.cat" as vault; '
+                'let both a b = tensor_plan(a,b) in '
+                '{combine=both, left=vault.write_left, right=vault.write_right}')
+            (root/'api.df').write_text(
+                'import "plans.df" as p; '
+                'let select b = if b then p.left else p.right in '
+                '{combine=p.combine, select}')
+            main = root/'main.df'
+            main.write_text(
+                'import "api.df" as api; '
+                'api.select(true)')
+            loader = ModuleLoader.for_file(main)
+            u = loader.functional(main)
+            self.assertIsNotNone(u.plan_info)
+            self.assertEqual(u.plan_info.writes,
+                             Plan.import_diagram(
+                                 ModuleLoader.for_file(permissions).cat(permissions)['write_left']
+                             ).footprint().writes |
+                             Plan.import_diagram(
+                                 ModuleLoader.for_file(permissions).cat(permissions)['write_right']
+                             ).footprint().writes)
+            # The branch choices share the same two possible write locations,
+            # so their parallel composition must be rejected.
+            (root/'main.df').write_text(
+                'import "api.df" as api; '
+                'api.combine(api.select(true),api.select(false))')
+            with self.assertRaisesRegex(DiagramError, 'static tensor interference'):
+                ModuleLoader.for_file(root/'main.df').functional(root/'main.df')

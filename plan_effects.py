@@ -27,6 +27,14 @@ class Function:
     requires: tuple
 
 
+@dataclass(frozen=True)
+class Fields:
+    values: tuple
+
+    def get(self, name):
+        return dict(self.values).get(name)
+
+
 def parallel(left, right, pending):
     if isinstance(left, Footprint) and isinstance(right, Footprint):
         if left.conflicts(right):
@@ -52,6 +60,10 @@ def join(left, right):
         if len(left.requires) == len(right.requires):
             result = join(left.result, right.result)
             return Function(left.param, result, tuple(obligations))
+    if isinstance(left, Fields) and isinstance(right, Fields):
+        a, b = dict(left.values), dict(right.values)
+        if a.keys() == b.keys():
+            return Fields(tuple((name, join(a[name], b[name])) for name in sorted(a)))
     if left == right:
         return left
     if left is None and right is None:
@@ -101,5 +113,7 @@ def describe(info):
             params[x.param] = name
             return {'parameter': name, 'requiresDisjoint': [term(c)['tensor'] for c in x.requires],
                     'result': term(x.result)}
+        if isinstance(x, Fields):
+            return {key: term(value) for key, value in x.values}
         return params.get(x, 'unknown')
     return term(info)

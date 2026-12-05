@@ -193,13 +193,19 @@ class Infer:
         if tag=='lit': return {int:INT,bool:BOOL,str:TEXT,type(None):UNIT}[type(e[1])]
         if tag=='var':
             binding, labels = lookup_path(e[1], env)
-            if not labels and binding.plan_info is not None:
-                self.plan_info[id(e)] = binding.plan_info
+            info = binding.plan_info
+            if isinstance(info, plan_effects.Fields):
+                self.plan_info[id(e)] = info
+            elif not labels and info is not None:
+                self.plan_info[id(e)] = info
             elif not labels and isinstance(binding.type, Ty) and binding.type.name == 'Plan':
                 self.plan_info[id(e)] = plan_effects.Unknown()
             t = self.instance(binding)
             for label in labels:
                 t = self.select(t, label)
+                info = info.get(label) if isinstance(info, plan_effects.Fields) else None
+                if info is not None:
+                    self.plan_info[id(e)] = info
             return t
         if tag == 'list':
             item = self.fresh()
@@ -209,9 +215,19 @@ class Infer:
                 self.unify(list_type(item), self.infer(e[2], env, ctors))
             return list_type(self.apply(item))
         if tag == 'record':
-            return record_type((key, self.infer(expr, env, ctors)) for key, expr in e[1])
+            fields = [(key, self.infer(expr, env, ctors)) for key, expr in e[1]]
+            summary = tuple((key, self.plan_info.get(id(expr))) for key, expr in e[1])
+            if any(info is not None for _, info in summary):
+                self.plan_info[id(e)] = plan_effects.Fields(summary)
+            return record_type(fields)
         if tag == 'field':
-            return self.select(self.infer(e[1], env, ctors), e[2])
+            t = self.select(self.infer(e[1], env, ctors), e[2])
+            info = self.plan_info.get(id(e[1]))
+            if isinstance(info, plan_effects.Fields):
+                selected = info.get(e[2])
+                if selected is not None:
+                    self.plan_info[id(e)] = selected
+            return t
         if tag == 'update':
             base = self.infer(e[1], env, ctors)
             for key, expr in e[2]:
