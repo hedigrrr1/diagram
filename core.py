@@ -15,6 +15,7 @@ from effects import (Cell, Outcome, Fragment, Footprint, EMPTY, EFFECT_OPS,
 
 
 import permissions as caps
+from scalar import decimal_text
 
 
 class DiagramError(ValueError):
@@ -83,7 +84,7 @@ PRIMITIVES = {
     'reverse': Primitive(('Text',), ('Text',), lambda x: (x[::-1],)),
     'concat': Primitive(('Text', 'Text'), ('Text',), lambda x, y: (x + y,), 2),
     'length': Primitive(('Text',), ('Int',), lambda x: (len(x),)),
-    'to_text': Primitive(('Int',), ('Text',), lambda x: (str(x),)),
+    'to_text': Primitive(('Int',), ('Text',), lambda x: (decimal_text(x),)),
     'open': Primitive(('Permit', 'Path'), ('File',), lambda p, path: (File(p, path),), 3),
     'read': Primitive(('File',), ('File', 'Text'), _read, 4),
     'close': Primitive(('File',), ('Permit',), lambda f: (f.permit,), 2),
@@ -170,6 +171,9 @@ class Diagram:
     nodes: tuple[Node, ...]
     outputs: tuple[Port, ...]
     orders: tuple[tuple[int, int], ...] = ()
+    # Inferred edges are re-derived when a graph is inlined in a more precise
+    # constant context. All remaining edges are explicit, persistent constraints.
+    inferred_orders: tuple[tuple[int, int], ...] = ()
 
     @property
     def domain(self): return tuple(p.type for p in self.inputs)
@@ -216,6 +220,10 @@ class Diagram:
             for p in self.nodes[:i]:
                 if effects[p.id].conflicts(effects[n.id]) and p.id not in ancestors[n.id]:
                     raise DiagramError(f'unordered interference between nodes {p.id} and {n.id}')
+        if (type(self.inferred_orders) is not tuple or len(set(self.inferred_orders))!=len(self.inferred_orders)
+                or not set(self.inferred_orders)<=set(self.orders)
+                or any(not effects[a].conflicts(effects[b]) for a,b in self.inferred_orders)):
+            raise DiagramError('invalid inferred effect precedence')
         return self
 
     def effects(self):
@@ -351,6 +359,8 @@ class Builder:
         self.next_wire = 0
         self.nodes = []
         self.orders = set()
+        self.forced_orders = set()
+        self.inferred_orders = set()
         self.known = {}
         self.effects = {}
         self.inputs = tuple(self.port(t, name) for name, t in inputs)
@@ -367,7 +377,8 @@ class Builder:
         outs = tuple(self.port(t, names[i] if names else '') for i, t in enumerate(types))
         n = Node(len(self.nodes), op, tuple(p.wire for p in args), outs, literal)
         effect = analyse_node(n, self.known)
-        self.orders.update((i, n.id) for i, old in self.effects.items() if old.conflicts(effect))
+        inferred={(i, n.id) for i, old in self.effects.items() if old.conflicts(effect)}
+        self.inferred_orders.update(inferred); self.orders.update(inferred)
         self.effects[n.id] = effect
         self.nodes.append(n)
         return outs
@@ -382,11 +393,15 @@ class Builder:
             ids[n.id] = len(self.nodes)
             out = self.emit(n.op, [wires[w] for w in n.inputs], n.literal, [p.name for p in n.outputs])
             wires.update((old.wire, new) for old, new in zip(n.outputs, out))
-        self.orders.update((ids[a], ids[b]) for a,b in d.orders)
+        # Inferred edges depend on the current abstract input environment.
+        # Re-derive them through emit; transport only explicit constraints.
+        forced={(ids[a],ids[b]) for a,b in d.orders if (a,b) not in d.inferred_orders}
+        self.forced_orders.update(forced); self.orders.update(forced)
         return tuple(wires[p.wire] for p in d.outputs)
 
     def finish(self, name, outs):
-        return Diagram(name, self.inputs, tuple(self.nodes), tuple(outs), tuple(sorted(self.orders))).validate()
+        return Diagram(name, self.inputs, tuple(self.nodes), tuple(outs), tuple(sorted(self.orders)),
+                       tuple(sorted((self.orders & self.inferred_orders)-self.forced_orders))).validate()
 
 
 def identity(types):
@@ -531,9 +546,19 @@ class Machine:
             expected, after = caps.execute(n.op, step.inputs, step.before)
             if step.outputs != expected or step.after != after:
                 raise DiagramError('invalid capability transition')
-        elif any(type(v) in (caps.Rights, caps.Authority) for v in step.inputs + step.outputs):
-            if n.op != 'id' or step.inputs != step.outputs:
-                raise DiagramError('invalid transport of protected permissions')
+        elif n.op in EFFECT_OPS:
+            actual = footprint(n.op, step.inputs[0].name)
+            if step.effect != actual:
+                raise DiagramError('invalid shared-cell footprint')
+            expected, after = execute_effect(n.op, step.inputs, step.before)
+            if step.outputs != expected or step.after != after:
+                raise DiagramError('invalid shared-cell transition')
+        else:
+            if step.effect != EMPTY or step.before != Fragment() or step.after != Fragment():
+                raise DiagramError('unexpected world fragment on local operation')
+            if any(type(v) in (caps.Rights, caps.Authority) for v in step.inputs + step.outputs):
+                if n.op != 'id' or step.inputs != step.outputs:
+                    raise DiagramError('invalid transport of protected permissions')
         if not self.static_effects[n.id].covers(step.effect):
             raise DiagramError('runtime effect outside static certificate')
         unchanged = step.effect.locations - step.effect.writes
@@ -644,20 +669,24 @@ class Machine:
             raise DiagramError(f'node {i} has executed dependents {sorted(blocked)}; use cascade')
         targets = blocked | {i}
         undone = []
+        # Validate the entire causal rollback before publishing any state.
+        world = self.world
+        live = dict(self.live)
+        history = dict(self.history)
         for j in reversed(list(self.history)):
             if j not in targets: continue
             n = self.nodes[j]
-            step = self.history[j]
+            step = history[j]
             writes = step.effect.writes
-            if self.world.project(writes) != step.after.project(writes):
+            if world.project(writes) != step.after.project(writes):
                 raise DiagramError('stale state in undo')
-            world = self.world.replace(writes, step.before.project(writes))
-            live = dict(self.live)
+            world = world.replace(writes, step.before.project(writes))
             for p in n.outputs: del live[p.wire]
             live.update(zip(n.inputs, step.inputs))
             self._check_resources(live, world)
-            self.world = world
-            self.live = live
-            del self.history[j]
+            del history[j]
             undone.append(j)
+        self.world = world
+        self.live = live
+        self.history = history
         return undone

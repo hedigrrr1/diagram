@@ -1,0 +1,44 @@
+{
+  "cases": {
+    "disjoint writes": {
+      "prefixes": 69,
+      "terminal_schedules": 20,
+      "rollback_checks": 310,
+      "exhaustive": true,
+      "pending_prefixes": 0
+    },
+    "ordered additions": {
+      "prefixes": 6,
+      "terminal_schedules": 1,
+      "rollback_checks": 15,
+      "exhaustive": true,
+      "pending_prefixes": 0
+    },
+    "competing allocations": {
+      "prefixes": 44,
+      "terminal_schedules": 10,
+      "rollback_checks": 181,
+      "exhaustive": true,
+      "pending_prefixes": 0
+    },
+    "protected lifecycle": {
+      "prefixes": 12,
+      "terminal_schedules": 3,
+      "rollback_checks": 29,
+      "exhaustive": true,
+      "pending_prefixes": 0
+    },
+    "protected exhaustion": {
+      "prefixes": 12,
+      "terminal_schedules": 3,
+      "rollback_checks": 29,
+      "exhaustive": true,
+      "pending_prefixes": 0
+    }
+  },
+  "totals": {
+    "prefixes": 143,
+    "terminal_schedules": 37,
+    "rollback_checks": 564
+  }
+}

@@ -1,0 +1,19 @@
+// The name of the written cell is unknown until the first diagram is inlined.
+def key() -> Text {
+    let k = "a";
+    return k;
+}
+def write(n: Text) -> Outcome {
+    let k = cell(n);
+    let v = 1;
+    let o = put_cell(k,v);
+    return o;
+}
+def observe(o: Outcome) -> (Outcome,Outcome) {
+    let n = "b";
+    let k = cell(n);
+    let p = get_cell(k);
+    return o,p;
+}
+diagram left = (key >> write) >> observe;
+diagram right = key >> (write >> observe);

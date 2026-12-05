@@ -85,7 +85,7 @@ def snapshot(m):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
-    p.add_argument('--version', action='version', version='diagram-language 0.9.0')
+    p.add_argument('--version', action='version', version='diagram-language 1.0.0')
     subs = p.add_subparsers(dest='command', required=True)
     for cmd in ('list', 'check', 'inspect', 'cost', 'dot', 'deps', 'effects', 'symbolic', 'rewrite', 'run', 'debug'):
         a = subs.add_parser(cmd)
@@ -164,6 +164,15 @@ def main(argv=None):
     a.add_argument('--seed',type=int,default=0); a.add_argument('--max-steps',type=int)
     a.add_argument('--undo',type=int); a.add_argument('--cascade',action='store_true'); a.add_argument('--rerun',action='store_true')
     a.add_argument('--trace',action='store_true'); a.add_argument('--explore',type=int,help='enumerate schedules up to this prefix limit')
+    for cmd in ('audit','trace-export','trace-verify'):
+        a=subs.add_parser(cmd,help='independent finite graph trace verification')
+        a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--vfs')
+        a.add_argument('--world',default='{"cells":{},"capacity":0}')
+        if cmd=='audit':
+            a.add_argument('--limit',type=int,default=10000); a.add_argument('--rollback',action='store_true')
+        elif cmd=='trace-export':
+            a.add_argument('--schedule',choices=['forward','reverse','parallel','random'],default='forward'); a.add_argument('--seed',type=int,default=0)
+        else: a.add_argument('certificate')
     a=subs.add_parser('debugger',help='interactive branching logical debugger'); a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--world',default='{"cells":{},"capacity":0}'); a.add_argument('--vfs')
     a=subs.add_parser('repl',help='interactive functional frontend'); a.add_argument('--fuel',type=int,default=100000)
     a=subs.add_parser('lsp',help='language server over stdio')
@@ -320,7 +329,19 @@ def main(argv=None):
         if getattr(args, 'optimize', False) and getattr(args, 'preserve_history', False):
             raise DiagramError('--optimize deletes history; cannot combine with --preserve-history')
         if getattr(args, 'optimize', False): d = optimize(d)
-        if args.command=='rewrite-search':
+        if args.command in ('audit','trace-export','trace-verify'):
+            from audit import explore, certificate, verify_certificate
+            vfs=json.loads(DiskPath(args.vfs).read_text(encoding='utf-8')) if args.vfs else {}
+            if not isinstance(vfs,dict) or not all(type(k) is str and type(v) is str for k,v in vfs.items()): raise DiagramError('VFS must map paths to strings')
+            inputs=load_inputs(d,args.args,vfs); world=load_world(args.world)
+            if args.command=='audit': show(explore(d,inputs,world,limit=args.limit,rollback=args.rollback))
+            elif args.command=='trace-export':
+                m=Machine(d,inputs,world); m.run(args.schedule,args.seed)
+                show(certificate(d,inputs,world,m.history.values()))
+            else:
+                ref=verify_certificate(d,inputs,world,json.loads(DiskPath(args.certificate).read_text(encoding='utf-8')))
+                show({'verified':True,'records':len(ref.history),'complete':len(ref.history)==len(d.nodes),'world':world_data(ref.world)})
+        elif args.command=='rewrite-search':
             from rewriting import load_rules,search
             definitions=compile_file(args.rule_source) if args.rule_source else ds
             rules=load_rules(definitions,json.loads(DiskPath(args.rules).read_text(encoding='utf-8')))

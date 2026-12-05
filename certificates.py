@@ -65,10 +65,18 @@ def prove_optimize(d):
 
 def verify(source,certificate,target=None):
     try:
-        if set(certificate)!={'version','source','target','steps','observation'} or certificate['version']!=1 or certificate['observation']!='final-value' or source.digest()!=certificate['source']: raise DiagramError('certificate source or format mismatch')
+        if (type(certificate) is not dict or
+                set(certificate)!={'version','source','target','steps','observation'} or
+                type(certificate['version']) is not int or certificate['version']!=1 or
+                type(certificate['steps']) is not list or
+                certificate['observation']!='final-value' or
+                source.digest()!=certificate['source']):
+            raise DiagramError('certificate source or format mismatch')
         d=source
         for step in certificate['steps']:
-            if set(step)!={'rule','nodes'}: raise DiagramError('invalid proof step')
+            if (type(step) is not dict or set(step)!={'rule','nodes'} or
+                    type(step['rule']) is not str or type(step['nodes']) is not list):
+                raise DiagramError('invalid proof step')
             d=apply_rule(d,step['rule'],step['nodes'])
         if d.digest()!=certificate['target']: raise DiagramError('certificate target mismatch')
         if target is not None and target.canonical()!=d.canonical(): raise DiagramError('claimed target is not reconstructed target')

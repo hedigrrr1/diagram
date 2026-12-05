@@ -2,6 +2,15 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
+Version 1.0.0 is a scoped research foundations release over v0.9.0. It fixes
+effect-order provenance so normalized composition is associative, provides an
+independent full-state execution oracle and concrete trace checker, and audits
+finite schedules and causal rollback. It also adds a stable finite-core
+specification, Lean proofs for selected model laws, generated compiler
+cross-checks, comparative scalar microbenchmarks, and atomic graph undo. The
+Lean model has no verified refinement to the Python implementation; the
+broader roadmap remains open.
+
 The implementation includes a Python reference interpreter, a portable scalar bytecode VM and a restricted C backend. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), and a data-only structured task format (`.json`).
 
 ## Getting started
@@ -12,6 +21,20 @@ Python 3.10 or later is required. There are no third-party dependencies for the 
 python3 catlang.py run examples/demo.cat independent --args '[4,"hello"]'
 python3 -m unittest discover -s tests -v
 ```
+
+To reproduce the foundations checks on macOS with Python 3.12 and Lean 4.36.0:
+
+```sh
+python3.12 catlang.py project-verify
+python3.12 -m unittest discover -s tests -q
+lean proofs/Core.lean
+python3.12 benchmarks/audit_suite.py
+```
+
+Lean is needed only for the model proofs. Its version is fixed in
+`lean-toolchain`. The Python reference interpreter has no third-party
+runtime dependencies. See the [core specification](docs/CORE_SPEC_1_0.md)
+for the precise scope and the distinction between model proofs and tests.
 
 ## Language
 
@@ -177,6 +200,7 @@ Run `python3 catlang.py --help` for the complete command list. See the [language
 | --- | --- |
 | `syntax.py`, `functional.py`, `lower.py` | Parsing, typing, functional evaluation and lowering |
 | `core.py`, `graph.py` | Typed diagrams, graph equality and evaluation |
+| `audit.py`, `proofs/` | Independent finite-state trace checks and Lean model proofs |
 | `effects.py`, `permissions.py` | Finite resource state, protected permissions and footprints |
 | `certificates.py`, `scheduler.py` | Built-in rewrite and scheduling certificates |
 | `rewriting.py`, `replay_cache.py` | Checked graph rules, bounded optimization and history-transparent evaluation |
@@ -205,11 +229,15 @@ Run `python3 catlang.py --help` for the complete command list. See the [language
 - [Native translation and arithmetic semantics](docs/V08_SEMANTICS.md)
 - [Modules and tools](docs/ECOSYSTEM.md)
 - [Module and interactive semantics](docs/V09_SEMANTICS.md)
+- [Stable finite core specification 1.0](docs/CORE_SPEC_1_0.md)
+- [Composition, trace and audit semantics](docs/V10_SEMANTICS.md)
+- [Verification tools](docs/VERIFICATION.md)
+- [v1.0 verification record](docs/V10_VERIFICATION.md)
 - [Development roadmap](docs/ROADMAP_STATUS.md)
 - [Changelog](CHANGELOG.md)
 
 ## Status
 
-Version 0.9.0 is a research prototype. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. Native compilation is restricted to pure scalar graphs; general native functional execution, effectful native code, arbitrary foreign imports, distributed runtime and a kernel are not implemented.
+Version 1.0.0 remains a research prototype. The task runtime is a finite atomic simulator. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented. Selected properties of a separate finite model are checked in Lean; no refinement proof connects that model to the Python interpreter. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. Native compilation is restricted to pure scalar graphs; general native functional execution, effectful native code, arbitrary foreign imports, distributed runtime and a kernel are not implemented.
 
 The module system currently supports local dependencies rather than a package registry. Functional modules export one value and cannot expose nominal algebraic types. The editor integration is limited to syntax highlighting and basic language-server features.

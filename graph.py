@@ -31,7 +31,8 @@ def canonical(d):
     for i,p in enumerate(d.outputs):
         v=('o',i); colors[v]=('output',i,p.type)
         a,k=producer[p.wire]; link(a,v,('wire',k,0))
-    for a,b in d.orders: link(('n',a),('n',b),('order',))
+    inferred=set(d.inferred_orders)
+    for a,b in d.orders: link(('n',a),('n',b),('inferred_order',) if (a,b) in inferred else ('order',))
     # Connected components can be sorted independently, avoiding factorial
     # search across identical disconnected components.
     remaining=set(colors); parts=[]
@@ -76,9 +77,14 @@ def digest(d):
 
 def serialize(d):
     d.validate()
-    return {'version':1,'name':d.name,'inputs':[asdict(p) for p in d.inputs],
-            'nodes':[asdict(n) for n in d.nodes],'outputs':[asdict(p) for p in d.outputs],
-            'orders':d.orders}
+    data={'version':1,'name':d.name,'inputs':[asdict(p) for p in d.inputs],
+          'nodes':[asdict(n) for n in d.nodes],'outputs':[asdict(p) for p in d.outputs],
+          'orders':d.orders}
+    # Keep v1 for graphs without inferred constraints. Older v1 files do not
+    # carry provenance: their precedence edges remain explicit on import.
+    if d.inferred_orders:
+        data.update(version=2,inferred_orders=d.inferred_orders)
+    return data
 
 
 def deserialize(data):
@@ -90,12 +96,15 @@ def deserialize(data):
         if set(p)!={'wire','type','name'} or type(p['type']) is not str or type(p['name']) is not str: raise ValueError('invalid port')
         return Port(integer(p['wire']),p['type'],p['name'])
     try:
-        if set(data)!={'version','name','inputs','nodes','outputs','orders'} or type(data['version']) is not int or data['version']!=1 or type(data['name']) is not str: raise ValueError('invalid diagram format')
+        fields={'version','name','inputs','nodes','outputs','orders'}
+        if type(data) is not dict or type(data.get('version')) is not int or data['version'] not in (1,2) or type(data.get('name')) is not str: raise ValueError('invalid diagram format')
+        if data['version']==2: fields.add('inferred_orders')
+        if set(data)!=fields: raise ValueError('invalid diagram fields')
         ns=[]
         for n in data['nodes']:
             if set(n)!={'id','op','inputs','outputs','literal'} or type(n['op']) is not str: raise ValueError('invalid node')
             if n['op']!='const' and n['literal'] is not None: raise ValueError('unexpected literal')
             ns.append(Node(integer(n['id']),n['op'],tuple(integer(w) for w in n['inputs']),tuple(port(p) for p in n['outputs']),n['literal']))
-        return Diagram(data['name'],tuple(port(p) for p in data['inputs']),tuple(ns),tuple(port(p) for p in data['outputs']),tuple((integer(a),integer(b)) for a,b in data['orders'])).validate()
+        return Diagram(data['name'],tuple(port(p) for p in data['inputs']),tuple(ns),tuple(port(p) for p in data['outputs']),tuple((integer(a),integer(b)) for a,b in data['orders']),tuple((integer(a),integer(b)) for a,b in data.get('inferred_orders',()))).validate()
     except (KeyError,TypeError,ValueError,AttributeError) as e:
         raise DiagramError(f'invalid serialized diagram: {e}') from e

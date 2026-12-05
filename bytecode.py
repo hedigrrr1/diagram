@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 from core import DiagramError, Diagram, Port, Node
+from scalar import decimal_text
 
 FORMAT = 'diagram.bytecode.v1'
 SCALARS = frozenset(('Int', 'Bool', 'Text'))
@@ -27,7 +28,7 @@ OPS = {
     'reverse': (('Text',), ('Text',), lambda x: (x[::-1],)),
     'concat': (('Text','Text'), ('Text',), lambda x,y: (x+y,)),
     'length': (('Text',), ('Int',), lambda x: (len(x),)),
-    'to_text': (('Int',), ('Text',), lambda x: (str(x),)),
+    'to_text': (('Int',), ('Text',), lambda x: (decimal_text(x),)),
 }
 GENERIC = frozenset(('const','id','copy','drop'))
 

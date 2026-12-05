@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0 — research foundations increment
+
+- Recomputed inferred effect-order edges during inlining, restoring structural associativity for normalized sequential composition; serialized provenance in graph format v2 while retaining v1 imports.
+- Added an independent full-state graph oracle, concrete trace certificates, CLI auditing and exhaustive bounded schedule/rollback checks for fixed inputs.
+- Published a stable specification for the finite reference core and its observation boundary.
+- Added Lean 4.36.0 proofs for pure denotational laws, selected scalar rewrites, small-step progress and value preservation for a typed integer fragment, and a small permission and rollback model. These proofs do not verify the Python implementation.
+- Made graph causal undo atomic when a later rollback check fails.
+- Tightened shared-cell transition and local optimization-certificate checks; added adversarial resource, rewriting, rollback, trace, and generated compiler tests.
+- Added direct Python comparison to the scalar benchmark with recorded macOS arm64 measurements and native setup costs.
+- Added pinned Lean, differential audit and comparative benchmark CI checks. The wider research-grade roadmap remains open.
+
 ## 0.9.0
 
 - Added file modules, qualified diagram references, polymorphic functional imports and a bundled standard library.

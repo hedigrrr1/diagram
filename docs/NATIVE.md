@@ -112,9 +112,15 @@ calls. It reports compilation/setup time separately. A recorded local run on
 Linux x86-64 with Python 3.13.5 and GCC 14.2 is in
 [`NATIVE_BENCHMARK.json`](NATIVE_BENCHMARK.json).
 
+The v1.0 run on macOS arm64 adds a direct Python baseline and seven repeated
+samples for each of two fixed scalar workloads in
+[`V10_BENCHMARK.json`](V10_BENCHMARK.json). It first checks equal results across
+all four paths and reports native compilation and loading separately.
+
 The reference measurement constructs a history-recording `Machine` for each
 call. The prepared VM and native measurements reuse an already validated
-program. These are intentionally different execution contracts; the result
+program; the direct Python baseline has no graph validation or history.
+These are intentionally different execution contracts; the result
 is not a like-for-like claim about debugger performance. The alternating
 40-node chain is also a particularly simple target for C optimization. Neither
 workload represents general functional, concurrent or resource-aware code.
