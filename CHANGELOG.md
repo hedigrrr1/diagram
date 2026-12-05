@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha37
+
+- Join whole pair and record values selected by `if` through typed scalar block parameters, aligning record fields by name even when arms construct them in different orders.
+- Support nested aggregates, mixed Text/Int fields and branch-local bindings without adding a runtime aggregate allocation.
+- Check source interpreter, functional VM, flow and standalone parity, including errors confined to the selected arm.
+
 ## 3.10.0-alpha36
 
 - Keep local and top-level pair and record aliases as compile-time maps of scalar flow registers, with later destructuring, field paths and `fst`/`snd` projection.

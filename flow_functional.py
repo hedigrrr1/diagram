@@ -29,6 +29,21 @@ def map_shape(shape, leaf):
     raise DiagramError('invalid compiler aggregate shape')
 
 
+def shape_refs(shape, template=None):
+    template = shape if template is None else template
+    if shape[0] != template[0]:
+        raise DiagramError('native flow aggregate branch shape mismatch')
+    if shape[0] == 'leaf':
+        return [shape[1]]
+    if shape[0] == 'pair':
+        return (shape_refs(shape[1], template[1]) +
+                shape_refs(shape[2], template[2]))
+    if shape[0] != 'record' or shape[1].keys() != template[1].keys():
+        raise DiagramError('native flow aggregate branch shape mismatch')
+    return [reg for name, part in template[1].items()
+            for reg in shape_refs(shape[1][name], part)]
+
+
 def pattern_names(pattern):
     if pattern[0] == 'bind':
         return (pattern[1],)
@@ -208,6 +223,66 @@ class Compiler:
             temporary_names = {temporary for _, temporary in saved}
             return block, ('record', fields), {key: value for key, value in env.items()
                                                if key not in temporary_names}
+        if expr.op == 'let' and not expr.data[1]:
+            name = expr.data[0]
+            rhs = expr.children[0]
+            if aggregate_type(rhs.type):
+                block, value, env = self.aggregate_value(rhs, block, env)
+            else:
+                block, value, env = self.value(rhs, block, env)
+            inner = dict(env)
+            saved = None
+            if name in inner:
+                saved = f'\0saved{self.temporary}'
+                self.temporary += 1
+                inner[saved] = inner[name]
+            inner[name] = value
+            block, shape, inner = self.aggregate_value(expr.children[1], block, inner)
+            result = {key: val for key, val in inner.items() if key != name}
+            if saved is not None:
+                result[name] = result.pop(saved)
+            return block, shape, result
+        if expr.op == 'let_pattern':
+            block, value, env = self.aggregate_value(expr.children[0], block, env)
+            bindings = {}
+            self.aggregate_bindings(expr.data, value, bindings)
+            inner = dict(env)
+            saved = {}
+            for name in bindings:
+                if name in inner:
+                    temporary = f'\0saved{self.temporary}'
+                    self.temporary += 1
+                    inner[temporary] = inner[name]
+                    saved[name] = temporary
+            inner.update(bindings)
+            block, shape, inner = self.aggregate_value(expr.children[1], block, inner)
+            result = {key: val for key, val in inner.items() if key not in bindings}
+            for name, temporary in saved.items():
+                result[name] = result.pop(temporary)
+            return block, shape, result
+        if expr.op == 'if' and aggregate_type(expr.type):
+            block, condition, env = self.value(expr.children[0], block, env)
+            names, regs, types, base_local = self.capture(block, env)
+            then_block = self.new_block(types, self.current_result)
+            else_block = self.new_block(types, self.current_result)
+            self.blocks[block]['end'] = ['branch', condition, then_block, regs,
+                                         else_block, regs]
+            outcomes = [self.aggregate_value(arm, target, dict(base_local))
+                        for target, arm in ((then_block, expr.children[1]),
+                                            (else_block, expr.children[2]))]
+            template = outcomes[0][1]
+            result_types = [self.blocks[outcomes[0][0]]['types'][ref]
+                            for ref in shape_refs(template)]
+            for finished, shape, _ in outcomes[1:]:
+                refs = shape_refs(shape, template)
+                if [self.blocks[finished]['types'][ref] for ref in refs] != result_types:
+                    raise DiagramError('native flow aggregate branch type mismatch')
+            join = self.new_block([*types, *result_types], self.current_result)
+            for finished, shape, arm_env in outcomes:
+                self.blocks[finished]['end'] = ['jump', join,
+                    [*self.capture_values(arm_env, names), *shape_refs(shape, template)]]
+            positions = iter(range(len(types), len(types) + len(result_types)))
+            return join, map_shape(template, lambda _: next(positions)), base_local
         try:
             scalar_type(expr.type)
         except DiagramError as error:

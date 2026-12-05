@@ -1,0 +1,6 @@
+fun n ->
+  let record = if n < 0 then
+    {left=n+1, right=n+2}
+  else
+    {right=n+4, left=n+3}
+  in record.left + record.right

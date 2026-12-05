@@ -112,6 +112,48 @@ class AggregateFlow(unittest.TestCase):
                      'let z=let p=(n+2,n+3) in fst(p) in fst(p)+z',
                      [(0,), (4,), (-7,)])
 
+    def test_whole_aggregate_if_joins_and_field_order(self):
+        self.compare('fun n -> let p=if n<0 then (n+1,n+2) '
+                     'else (n+3,n+4) in fst(p)+snd(p)',
+                     [(-4,), (0,), (7,)])
+        source = ('fun n -> let r=if n<0 then {x=n+1,y=n+2} '
+                  'else {y=n+4,x=n+3} in r.x+r.y')
+        self.compare(source, [(-4,), (0,), (7,)])
+        self.compare('fun n -> let {x,y}=if n<0 then {x=n+1,y=n+2} '
+                     'else {y=n+4,x=n+3} in x+y',
+                     [(-4,), (0,), (7,)])
+        self.compare('fun n -> let p=if n<0 then '
+                     'let (a,b)=(n+1,n+2) in (a,b) else (n+3,n+4) '
+                     'in fst(p)+snd(p)', [(-4,), (0,), (7,)])
+        self.compare('fun n -> let r=if n<0 then '
+                     '{p=(n,n+1),tag="left"} else '
+                     '{tag="right",p=(n+2,n+3)} in '
+                     'fst(r.p)+length(r.tag)', [(-4,), (0,), (7,)])
+
+    def test_mixed_fields_and_only_selected_branch_runs(self):
+        self.compare('fun s -> let pair=if eq_text(s,"") then ("empty",0) '
+                     'else (upper(s),length(s)) in fst(pair) ++ to_text(snd(pair))',
+                     [('',), ('abc',), ('Dia',)])
+        source = 'fun n -> let p=if n<0 then (1,2) else (1/0,3) in fst(p)'
+        unit = prepare(source)
+        flow = compile_unit(unit)
+        self.assertEqual(encode(evaluate(with_arguments(unit, [-1]))), 1)
+        self.assertEqual(flow.run([-1]), (1,))
+        for engine in ('interpreter', 'vm'):
+            with self.assertRaisesRegex(DiagramError, 'division by zero'):
+                evaluate(with_arguments(unit, [1]), engine=engine)
+        with self.assertRaisesRegex(DiagramError, 'division by zero'):
+            flow.run([1])
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'branch')
+                ok = subprocess.run([binary, '-1'], capture_output=True, text=True,
+                                    check=True)
+                self.assertEqual(json.loads(ok.stdout)['values'], [1])
+                failure = subprocess.run([binary, '1'], capture_output=True, text=True)
+                self.assertEqual(failure.returncode, 3)
+                self.assertIn('division by zero', failure.stderr)
+
     def test_aggregate_result_still_needs_runtime_representation(self):
         with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
             compile_unit(prepare('fun n -> let pair=(n,n+1) in pair'))
