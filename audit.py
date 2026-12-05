@@ -311,3 +311,47 @@ def verify_certificate(diagram,args,world,data):
         require(_equal_json(row,_record(actual)),f'false trace record at node {actual.node}')
     require(data['complete']==(len(ref.history)==len(diagram.nodes)),'trace completion flag mismatch')
     return ref
+
+
+def prove_causal_cut(diagram, args, world, data, target, path):
+    """Replay a concrete undo and certify the corresponding abstract patch ordering."""
+    from proof_io import lean_list, replay_and_write
+    from scheduler import footprint_definition
+
+    ref = verify_certificate(diagram, args, world, data)
+    require(type(target) is int and target in ref.history, "undo target absent from trace")
+    preds = diagram.predecessors()
+    cut = set()
+    machine = core.Machine(diagram, args, world)
+    for node in ref.history:
+        if node == target or cut.intersection(preds[node]):
+            cut.add(node)
+        machine.step(node)
+    _same(machine, ref)
+    removed = machine.undo(target, cascade=True)
+    require(removed == [n for n in reversed(ref.history) if n in cut], "incorrect undo order")
+    survivors = [r for n, r in ref.history.items() if n not in cut]
+    _same(machine, verify_history(diagram, args, world, survivors))
+
+    events = lean_list(f"({i}, {'true' if i in cut else 'false'})" for i in ref.history)
+    source = f"""import Scheduling
+
+-- Graph digest {diagram.digest()}
+namespace Diagram.UndoCertificate
+open Diagram.Scheduling
+
+{footprint_definition(diagram)}
+
+def events : List (Nat × Bool) := {events}
+
+theorem accepted : cutOK footprints events = true := by decide
+
+theorem correct (body : Nat → Body V O) (before : Store V) :
+    reverseSelected footprints body before events = run footprints body before (kept events) :=
+  cut_sound footprints body before events accepted
+
+end Diagram.UndoCertificate
+"""
+    replay_and_write(source, path)
+    return {"verified": True, "kernel_checked": True, "proof": str(path), "graph_digest": diagram.digest(),
+            "theorem": "Diagram.Scheduling.cut_sound", "removed": removed, "retained": list(machine.history)}

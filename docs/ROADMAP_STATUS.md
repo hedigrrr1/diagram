@@ -1,10 +1,17 @@
-# Master roadmap status — v3.9.0-alpha2
+# Master roadmap status — v3.9.0-alpha3
 
 Basis: the supplied 20-page `Diagram — Master development roadmap`, sections
 1–24 and release roadmap on page 19. Status is restricted to the executable
 implementation and written specifications in this archive. An item being
 implemented in a finite fragment is not evidence that the broader research or
 engineering milestone is complete.
+
+Alpha3 implements an executable Lean scalar compiler and a mechanized check of
+individual graph/bytecode pairs. Its scheduling theorem covers every order
+within an accepted batch plan. Its rollback theorem covers admissible cuts
+of projected updates. Commands, exact hypotheses, and open implementation
+refinement obligations appear in [checked semantics](CHECKED_SEMANTICS.md).
+These results advance sections 12, 13, 15, 16, 17, 18 and 20.
 
 **Status codes:** implemented in stated fragment; partial (material work
 exists but the roadmap's full target is not met); open (not implemented or
@@ -49,12 +56,12 @@ not established).
 | 0.7 Programmable categories | Substantial restricted implementation: finite category presentations, checked map composition, finite-model functors, proof transport and executable scalar interpretations. GATs, monoidal theories, native theory expressions and general axiom inference remain. |
 | 0.8 Native execution | Substantial restricted implementation: portable bytecode, independently checked registers, native C scalar backend, fixed C ABI and AOT artifacts, reproducible microbenchmarks. General native compilation and foreign imports remain. |
 | 0.9 Complete ecosystem | Substantial restricted implementation: modules, local dependency locks, small standard library, REPL, debugger, diagnostics/completion/hover and editor configuration. Registry, full tooling and polished editor clients remain. |
-| 1.0 Research-grade language | Release candidate: corrected composition, hardened transition checks, a separate oracle, a concrete trace verifier, written proofs and finite audits. Mechanization, full stability and broader comparative benchmarks remain open. |
+| 1.0 Research-grade language | Scoped finite-core release with a specification, executed Lean proofs, an independent trace oracle and a comparative scalar benchmark. Alpha3 adds a proved scalar register allocator and checked schedule and rollback theorems. Broader stability, comparative evaluation and research publication remain open. |
 | 2.0+ Systems platform | Early alpha: pure scalar RPC and distributed plans on separate local processes, finite escrow and a separate simulated capability VM. All 23 RV64 kernel modes build and boot from source under QEMU; physical hardware refinement remains open. |
 
 ## Verification and next dependency
 
-The v3.9.0-alpha2 suite ran 570 tests locally with the RV64 toolchain: all passed and none were skipped. Both the supplied prebuilt kernel images and all 23 source-built modes passed QEMU 11.1.4 transcript checks. Two source builds on the same toolchain produced identical hashes for all 23 images; none matched the supplied prebuilt hashes.
+For current results see [the alpha3 verification record](ALPHA3_VERIFICATION.md). The v3.9.0-alpha2 suite ran 570 tests locally with the RV64 toolchain: all passed and none were skipped. Both the supplied prebuilt kernel images and all 23 source-built modes passed QEMU 11.1.4 transcript checks. Two source builds on the same toolchain produced identical hashes for all 23 images; none matched the supplied prebuilt hashes.
 See [TEST_RESULTS.txt](TEST_RESULTS.txt) for the test log and
 [AUDIT_RESULTS.json](AUDIT_RESULTS.json) for the five reproduced finite audits.
 [V10_SEMANTICS.md](V10_SEMANTICS.md) specifies the new composition and concrete

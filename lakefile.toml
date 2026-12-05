@@ -1,0 +1,20 @@
+name = "diagram"
+version = "3.9.0-alpha3"
+srcDir = "proofs"
+defaultTargets = ["diagram-translate", "Scheduling"]
+
+[[lean_lib]]
+name = "Translation"
+
+[[lean_lib]]
+name = "ScalarTyping"
+
+[[lean_lib]]
+name = "ScalarValues"
+
+[[lean_lib]]
+name = "Scheduling"
+
+[[lean_exe]]
+name = "diagram-translate"
+root = "TranslationCLI"

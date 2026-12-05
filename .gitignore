@@ -50,3 +50,6 @@ Thumbs.db
 
 # Local system VM trace
 /system-trace.json
+
+# Lake compiler products
+/.lake/

@@ -85,7 +85,7 @@ def snapshot(m):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
-    p.add_argument('--version', action='version', version='diagram-language 3.9.0-alpha2')
+    p.add_argument('--version', action='version', version='diagram-language 3.9.0-alpha3')
     subs = p.add_subparsers(dest='command', required=True)
     for cmd in ('list', 'check', 'inspect', 'cost', 'dot', 'deps', 'effects', 'symbolic', 'rewrite', 'run', 'debug'):
         a = subs.add_parser(cmd)
@@ -121,10 +121,17 @@ def main(argv=None):
         if cmd=='cert-run': a.add_argument('--backend',choices=['serial','process'],default='serial')
     for cmd in ('bytecode-export','native-c','native-build','native-run'):
         a=subs.add_parser(cmd); a.add_argument('source'); a.add_argument('name')
+        if cmd=='bytecode-export': a.add_argument('--backend',choices=['python','lean'],default='python')
         if cmd=='native-run':
             a.add_argument('--args',default='[]'); a.add_argument('--strict',action='store_true'); a.add_argument('--cc')
             a.add_argument('--trusted-library',help='load a locally trusted AOT library; not a sandbox')
         if cmd=='native-build': a.add_argument('output'); a.add_argument('--cc')
+    a=subs.add_parser('plan-verify',help='verify a batch schedule and optionally export a Lean proof')
+    a.add_argument('source'); a.add_argument('name'); a.add_argument('certificate')
+    a.add_argument('--proof-out')
+    a=subs.add_parser('bytecode-verify-translation',help='compare an existing bytecode artifact to the Lean translation')
+    a.add_argument('source'); a.add_argument('name'); a.add_argument('bytecode')
+    a.add_argument('--proof-out',help='write a kernel-checked Lean theorem for this pair')
     for cmd in ('bytecode-check','bytecode-run'):
         a=subs.add_parser(cmd); a.add_argument('source')
         if cmd=='bytecode-run': a.add_argument('--args',default='[]')
@@ -164,7 +171,7 @@ def main(argv=None):
     a.add_argument('--seed',type=int,default=0); a.add_argument('--max-steps',type=int)
     a.add_argument('--undo',type=int); a.add_argument('--cascade',action='store_true'); a.add_argument('--rerun',action='store_true')
     a.add_argument('--trace',action='store_true'); a.add_argument('--explore',type=int,help='enumerate schedules up to this prefix limit')
-    for cmd in ('audit','trace-export','trace-verify'):
+    for cmd in ('audit','trace-export','trace-verify','trace-prove-undo'):
         a=subs.add_parser(cmd,help='independent finite graph trace verification')
         a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--vfs')
         a.add_argument('--world',default='{"cells":{},"capacity":0}')
@@ -172,7 +179,11 @@ def main(argv=None):
             a.add_argument('--limit',type=int,default=10000); a.add_argument('--rollback',action='store_true')
         elif cmd=='trace-export':
             a.add_argument('--schedule',choices=['forward','reverse','parallel','random'],default='forward'); a.add_argument('--seed',type=int,default=0)
-        else: a.add_argument('certificate')
+        else:
+            a.add_argument('certificate')
+            if cmd=='trace-prove-undo':
+                a.add_argument('--undo',type=int,required=True)
+                a.add_argument('--proof-out',required=True)
     a=subs.add_parser('debugger',help='interactive branching logical debugger'); a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--world',default='{"cells":{},"capacity":0}'); a.add_argument('--vfs')
     a=subs.add_parser('repl',help='interactive functional frontend'); a.add_argument('--fuel',type=int,default=100000)
     a=subs.add_parser('lsp',help='language server over stdio')
@@ -408,7 +419,7 @@ def main(argv=None):
         if getattr(args, 'optimize', False) and getattr(args, 'preserve_history', False):
             raise DiagramError('--optimize deletes history; cannot combine with --preserve-history')
         if getattr(args, 'optimize', False): d = optimize(d)
-        if args.command in ('audit','trace-export','trace-verify'):
+        if args.command in ('audit','trace-export','trace-verify','trace-prove-undo'):
             from audit import explore, certificate, verify_certificate
             vfs=json.loads(DiskPath(args.vfs).read_text(encoding='utf-8')) if args.vfs else {}
             if not isinstance(vfs,dict) or not all(type(k) is str and type(v) is str for k,v in vfs.items()): raise DiagramError('VFS must map paths to strings')
@@ -417,6 +428,13 @@ def main(argv=None):
             elif args.command=='trace-export':
                 m=Machine(d,inputs,world); m.run(args.schedule,args.seed)
                 show(certificate(d,inputs,world,m.history.values()))
+            elif args.command=='trace-prove-undo':
+                from audit import prove_causal_cut
+                path = DiskPath(args.proof_out).resolve()
+                if path in (DiskPath(args.source).resolve(), DiskPath(args.certificate).resolve()):
+                    raise DiagramError("proof output must differ from the input files")
+                data = json.loads(DiskPath(args.certificate).read_text(encoding='utf-8'))
+                show(prove_causal_cut(d, inputs, world, data, args.undo, path))
             else:
                 ref=verify_certificate(d,inputs,world,json.loads(DiskPath(args.certificate).read_text(encoding='utf-8')))
                 show({'verified':True,'records':len(ref.history),'complete':len(ref.history)==len(d.nodes),'world':world_data(ref.world)})
@@ -445,6 +463,21 @@ def main(argv=None):
         elif args.command=='verify':
             from certificates import verify
             e=verify(d,json.loads(DiskPath(args.certificate).read_text())); show({'verified':True,'target':e.digest(),'cost':e.cost()})
+        elif args.command=='bytecode-verify-translation':
+            from bytecode import Bytecode, MAX_BYTES
+            from lean_backend import verify_translation, write_proof
+            with DiskPath(args.bytecode).open('rb') as stream:
+                candidate = Bytecode.loads(stream.read(MAX_BYTES+1))
+            if args.proof_out:
+                proof_path = DiskPath(args.proof_out).resolve()
+                if proof_path in (DiskPath(args.source).resolve(), DiskPath(args.bytecode).resolve()):
+                    raise DiagramError("proof output must differ from the input files")
+                show(write_proof(d, candidate, proof_path))
+            else:
+                show(verify_translation(d,candidate))
+        elif args.command=='bytecode-export' and args.backend=='lean':
+            from lean_backend import compile_lean
+            print(compile_lean(d).dumps())
         elif args.command in ('bytecode-export','native-c','native-build','native-run'):
             from bytecode import compile as compile_vm
             bc=compile_vm(d)
@@ -468,6 +501,16 @@ def main(argv=None):
         elif args.command=='plan':
             from scheduler import plan
             show(plan(d,args.workers))
+        elif args.command=='plan-verify':
+            from scheduler import verify, prove_plan
+            cert = json.loads(DiskPath(args.certificate).read_text(encoding='utf-8'))
+            if args.proof_out:
+                path = DiskPath(args.proof_out).resolve()
+                if path in (DiskPath(args.source).resolve(), DiskPath(args.certificate).resolve()):
+                    raise DiagramError("proof output must differ from the input files")
+                show(prove_plan(d, cert, path))
+            else:
+                show({'verified': verify(d, cert)})
         elif args.command=='cert-run':
             from scheduler import execute
             m=execute(d,json.loads(args.args),json.loads(DiskPath(args.certificate).read_text()),backend=args.backend); show({'result':m.result()})

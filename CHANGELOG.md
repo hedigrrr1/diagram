@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.9.0-alpha3
+
+- Add an executable Lean register allocator, a linear and typed bytecode checker, and an all-input scalar translation theorem. The public CLI compiles through Lean and can kernel-check a theorem against an existing artifact.
+- Prove final-store equivalence for certified schedules, including every permutation within each batch. Export replayable proofs from the existing schedule format.
+- Prove selective rollback for a causal cut with interleaved retained events. Connect it to trace validation, production undo and independent survivor replay.
+- Add negative tests for changed opcodes, constants and boundaries, repeated reads, invalid batch plans and forged proof terms. Reject lossy text literals at the Lean boundary. Reject booleans used as schedule format versions.
+
 ## 3.9.0-alpha2
 
 - Carry forward the verified finite-core additions from the v1.0 work: staged atomic causal graph undo, stricter local rewrite certificates, Lean model proofs including small-step progress and value preservation for a typed integer fragment, deterministic generated compiler cross-checks, and comparative scalar benchmarks.

@@ -1,0 +1,175 @@
+Diagram dynamic Sv39
+spawned 2
+joined 2
+peer faults 1
+stale rejects 1
+DIAGRAM DYNAMIC PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker exit 42
+live objects 0
+traps 17
+live pages 0
+peak pages 2
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker fault 5
+live objects 0
+traps 17
+live pages 0
+peak pages 2
+worker fault address 2147520512
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker fault 5
+live objects 0
+traps 17
+live pages 0
+peak pages 2
+worker fault address 2147483648
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker fault 7
+live objects 0
+traps 17
+live pages 0
+peak pages 2
+worker fault address 2147516588
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker fault 1
+live objects 0
+traps 17
+live pages 0
+peak pages 2
+worker fault address 2147528688
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+Timer preemption enabled
+client exit 42
+worker exit 42
+live objects 0
+traps 57
+live pages 0
+peak pages 2
+timer traps 40
+client loop preemptions 20
+worker loop preemptions 20
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker exit 42
+live objects 0
+traps 27
+live pages 0
+peak pages 4
+client page allocations 2
+worker page allocations 2
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker fault 5
+live objects 0
+traps 19
+live pages 0
+peak pages 3
+worker fault address 2147528704
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+client exit 42
+worker fault 5
+live objects 0
+traps 19
+live pages 0
+peak pages 4
+worker fault address 2147528704
+peer page live at fault 1
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+Sv39 configured
+client exit 42
+worker exit 42
+live objects 0
+traps 27
+live pages 0
+peak pages 4
+client page allocations 2
+worker page allocations 2
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+Sv39 configured
+client exit 42
+worker fault 13
+live objects 0
+traps 19
+live pages 0
+peak pages 3
+worker fault address 1073758208
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+Sv39 configured
+client exit 42
+worker fault 13
+live objects 0
+traps 19
+live pages 0
+peak pages 4
+worker fault address 1073754112
+peer page live at fault 1
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+Sv39 configured
+client exit 42
+worker fault 15
+live objects 0
+traps 17
+live pages 0
+peak pages 2
+worker fault address 1073741996
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+Sv39 configured
+client exit 42
+worker fault 12
+live objects 0
+traps 17
+live pages 0
+peak pages 2
+worker fault address 1073754096
+DIAGRAM PASS
+Diagram RV64 capability prototype
+PMP configured
+Sv39 configured
+Timer preemption enabled
+client exit 42
+worker exit 42
+live objects 0
+traps 57
+live pages 0
+peak pages 2
+timer traps 40
+client loop preemptions 20
+worker loop preemptions 20
+DIAGRAM PASS
+----------------------------------------------------------------------
+Ran 579 tests in 76.297s
+
+OK

@@ -19,7 +19,9 @@ def plan(d,workers=4):
 def verify(d,cert):
     d.validate(); preds=d.predecessors(); effects=d.effects(); done=set()
     try:
-        if set(cert)!={'version','graph','workers','batches'} or cert['version']!=1 or cert['graph']!=d.digest(): raise DiagramError('schedule certificate mismatch')
+        if (type(cert) is not dict or set(cert)!={'version','graph','workers','batches'}
+                or type(cert['version']) is not int or cert['version']!=1 or cert['graph']!=d.digest()
+                or type(cert['batches']) not in (list, tuple)): raise DiagramError('schedule certificate mismatch')
         workers=cert['workers']
         if type(workers) is not int or workers<1: raise DiagramError('invalid worker count')
         for batch in cert['batches']:
@@ -52,3 +54,72 @@ def execute(d,args,cert,world=None,backend='serial'):
                 for s in pool.map(_job,tasks): m._commit(s)
     else: raise DiagramError('unknown certified scheduler backend')
     return m
+
+
+def footprint_definition(d):
+    """Lean declaration shared by the scheduling and causal cut certificates."""
+    import subprocess
+    from proof_io import ROOT, lean_list, lean_string
+
+    try:
+        build = subprocess.run(["lake", "-q", "build", "Scheduling"], cwd=ROOT,
+                               capture_output=True, text=True, timeout=180)
+    except subprocess.TimeoutExpired as exc:
+        raise DiagramError("schedule proof build exceeded 180 seconds") from exc
+    if build.returncode:
+        raise DiagramError((build.stderr or build.stdout).strip()[-2000:])
+
+    def location_list(locations):
+        def term(loc):
+            space, key = loc
+            key_term = "none" if key is None else f"some {lean_string(key)}"
+            return f"⟨{lean_string(space)}, {key_term}⟩"
+        return lean_list(sorted(map(term, locations)))
+
+    effects = d.effects()
+    preds = d.predecessors()
+    clauses = []
+    for n in d.nodes:
+        # World coordinates, live wires and node completion use distinct namespaces.
+        f = effects[n.id]
+        reads = {("world/" + k, v) for k, v in f.reads}
+        writes = {("world/" + k, v) for k, v in f.writes}
+        reads.update(("done", str(i)) for i in preds[n.id])
+        writes.add(("done", str(n.id)))
+        writes.update(("wire", str(w)) for w in n.inputs)
+        writes.update(("wire", str(p.wire)) for p in n.outputs)
+        clauses.append(f"  | {n.id} => ⟨{location_list(reads)}, {location_list(writes)}⟩")
+    clauses.append("  | _ => ⟨[], []⟩")
+    return "def footprints : Nat → Foot\n" + "\n".join(clauses)
+
+
+def prove_plan(d, cert, path):
+    """Check this batch plan in the declared-footprint model and export its proof."""
+    from proof_io import lean_list, replay_and_write
+
+    verify(d, cert)
+    original = lean_list(str(n.id) for n in d.nodes)
+    batches = lean_list(lean_list(map(str, batch)) for batch in cert["batches"])
+    source = f"""import Scheduling
+
+-- Graph digest {d.digest()}
+namespace Diagram.ScheduleCertificate
+open Diagram.Scheduling
+
+{footprint_definition(d)}
+
+def original : List Nat := {original}
+def batches : List (List Nat) := {batches}
+
+theorem accepted : checkPlan footprints original batches = true := by decide
+
+theorem correct (body : Nat → Body V O) (s : Store V)
+    (actual : List (List Nat)) (orders : BatchOrders batches actual) :
+    run footprints body s original = run footprints body s actual.flatten :=
+  schedule_sound footprints body s original batches actual accepted orders
+
+end Diagram.ScheduleCertificate
+"""
+    replay_and_write(source, path)
+    return {"verified": True, "kernel_checked": True, "proof": str(path), "graph_digest": d.digest(),
+            "theorem": "Diagram.Scheduling.schedule_sound"}
