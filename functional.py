@@ -13,6 +13,7 @@ import json
 import operator
 import plan_effects
 from core import Diagram, DiagramError, Machine, optimize, TYPES
+from scalar import decimal_text
 
 
 @dataclass(frozen=True)
@@ -389,7 +390,7 @@ def pretty(t):
     return go(t)
 
 
-TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|::|->|==|!=|<=|>=|&&|\|\||[(){}\[\]<>:.,;=|+*/%\-]')
+TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|::|->|==|!=|<=|>=|&&|\|\||\+\+|[(){}\[\]<>:.,;=|+*/%\-]')
 ID=re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
 KW=set('type let rec in fun if then else match with end true false'.split())
 class Located(tuple):
@@ -595,9 +596,11 @@ class Parser:
     def _binary(self,minp):
         x = self.call()
         precedence = {'||': 1, '&&': 2, '==': 3, '!=': 3, '<': 3, '<=': 3,
-                      '>': 3, '>=': 3, '+': 4, '-': 4, '*': 5, '/': 5, '%': 5}
+                      '>': 3, '>=': 3, '+': 4, '-': 4, '++': 4,
+                      '*': 5, '/': 5, '%': 5}
         operations = {'==': 'eq_int', '!=': 'eq_int', '<': 'lt_int', '<=': 'le_int',
                       '>': 'gt_int', '>=': 'ge_int', '+': 'add', '-': 'sub',
+                      '++': 'concat',
                       '*': 'mul', '/': 'div_int', '%': 'mod_int'}
         while self.peek() in precedence and precedence[self.peek()] >= minp:
             op = self.peek()
@@ -848,7 +851,11 @@ def setup(decls, diagrams, *, public_names=None, interfaces=None):
     poly('tensor_plan',arrows(plan_type(a,b),plan_type(c,d),plan_type(pair(a,c),pair(b,d))),Builtin(lambda f,g:f.tensor(g),2))
     poly('plan_effects',arrow(plan_type(a,b),TEXT),Builtin(lambda f:json.dumps(f.effects(),sort_keys=True),1))
     mono('upper',arrow(TEXT,TEXT),Builtin(str.upper,1))
-    for op in ('add','sub','mul','neg','not','eq_int','lt_int','le_int','gt_int','ge_int','div_int','mod_int'):
+    mono('reverse',arrow(TEXT,TEXT),Builtin(lambda value:value[::-1],1))
+    mono('concat',arrows(TEXT,TEXT,TEXT),Builtin(lambda left,right:left+right,2))
+    mono('length',arrow(TEXT,INT),Builtin(len,1))
+    mono('to_text',arrow(INT,TEXT),Builtin(decimal_text,1))
+    for op in ('add','sub','mul','neg','not','eq_int','lt_int','le_int','gt_int','ge_int','div_int','mod_int','concat'):
         env['#operator:'+op], vals['#operator:'+op] = env[op], vals[op]
     tensor_scheme = env['tensor_plan']
     env['tensor_plan'] = Scheme(tensor_scheme.vars, tensor_scheme.type, 'tensor_plan')

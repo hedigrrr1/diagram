@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha24
+
+- Bind `reverse`, `concat`, `length` and `to_text` in the functional language alongside `upper`, with the same scalar semantics as the graph and flow runtimes.
+- Add a typed `++` Text concatenation operator, with formatter and VS Code grammar support.
+- Compile ordinary `.df` Text functions through checked flow IR to standalone executables; compare interpreter, functional VM, flow and native outputs.
+
 ## 3.10.0-alpha23
 
 - Extend standalone flow executables to `Unit` and Unicode `Text`, including `upper`, `reverse`, `concat`, `length` and `to_text` with mixed boundaries, calls and branches.

@@ -45,7 +45,8 @@ def space_code(code, suffix):
         part = re.sub(r'(?<![<>=!])=(?!=)', ' = ', part)
         part = re.sub(r'(?<!:):(?!:)', ': ', part)
         if suffix == '.df':
-            part = re.sub(r'\s*\+\s*', ' + ', part)
+            part = re.sub(r'\s*\+\+\s*', ' ++ ', part)
+            part = re.sub(r'(?<!\+)\s*\+\s*(?!\+)', ' + ', part)
             part = re.sub(r'(?<!\*)\*(?!\*)', ' * ', part)
             part = re.sub(r'(?<=[A-Za-z0-9_)])\s*-\s*(?=[A-Za-z0-9_(])', ' - ', part)
             part = re.sub(r'\s*([/%])\s*', r' \1 ', part)

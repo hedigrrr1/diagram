@@ -16,6 +16,8 @@ python3.12 catlang.py flow-native-build examples/flow-multi.df /tmp/diagram-sum
 The second command runs directly as machine code, without Python. This path
 supports branches and recursion with explicit 64-bit overflow and fuel errors.
 See the [native Text guide](ALPHA23_NATIVE_TEXT.md) for the current scope.
+The [Text source guide](ALPHA24_TEXT_SOURCE.md) shows a `.df` program that
+uses these operations and compiles directly to a standalone executable.
 The [compiler stage guide](ALPHA22_TYPED_PASS.md) describes Diagram-authored
 constant propagation, branch simplification and checked artifact output.
 

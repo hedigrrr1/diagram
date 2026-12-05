@@ -1,0 +1,2 @@
+// Unicode Text operations compose in ordinary functional source.
+fun s n -> reverse(upper(s)) ++ to_text(n)
