@@ -54,7 +54,12 @@ class PublicTypes(unittest.TestCase):
         with self.assertRaisesRegex(DiagramError,'static tensor interference'):
             prepare('let both f g=tensor_plan(f,g) in both(left,left)',plans)
         prepare('tensor_plan(left,right)',plans)
-        with self.assertRaisesRegex(DiagramError, 'cannot prove tensor independence'):
+        branch = prepare('let choose b = if b then left else right in choose(true)',
+                         plans)
+        self.assertIsNotNone(branch.plan_info)
+        self.assertEqual(branch.plan_info.writes,
+                         plans['left'].footprint().writes | plans['right'].footprint().writes)
+        with self.assertRaisesRegex(DiagramError, 'static tensor interference'):
             prepare('let choose b = if b then left else right in tensor_plan(choose(true),left)',
                     plans)
         for engine in ('vm','interpreter'):

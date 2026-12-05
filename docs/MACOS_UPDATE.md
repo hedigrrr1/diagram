@@ -1,6 +1,6 @@
-# Update Diagram to 3.10.0-alpha3 on macOS
+# Update Diagram to 3.10.0-alpha4 on macOS
 
-Save `diagram-github-v3.10.0-alpha3.zip` in `~/Downloads`. It contains one `diagram/` directory with the source tree and GitHub workflows for `mrb-eel/diagram`. The commands below use Python 3.12.
+Save `diagram-github-v3.10.0-alpha4.zip` in `~/Downloads`. It contains one `diagram/` directory with the source tree and GitHub workflows for `mrb-eel/diagram`. The commands below use Python 3.12.
 
 ## Update an existing Git checkout
 
@@ -11,7 +11,7 @@ cd ~/Downloads/diagram
 git status --short --branch
 git remote -v
 stage=$(mktemp -d)
-unzip -q ~/Downloads/diagram-github-v3.10.0-alpha3.zip -d "$stage"
+unzip -q ~/Downloads/diagram-github-v3.10.0-alpha4.zip -d "$stage"
 rsync -acni --exclude=.git/ "$stage/diagram/" ./
 ```
 
@@ -29,7 +29,7 @@ If `~/Downloads/diagram` is an earlier unpacked release, rename it in Finder to 
 
 ```sh
 cd ~/Downloads
-unzip -q diagram-github-v3.10.0-alpha3.zip
+unzip -q diagram-github-v3.10.0-alpha4.zip
 cd ~/Downloads/diagram
 ```
 
@@ -47,4 +47,4 @@ python3.12 -m unittest discover -s tests -p test_collections.py -q
 python3.12 -m unittest discover -s tests -p test_functional_vm.py -q
 ```
 
-The version command prints `diagram-language 3.10.0-alpha3`. The invoice returns line amounts `[6,8]` and a total of `14`. Open `docs/FUNCTIONAL_LANGUAGE.md` in the extracted folder for the inventory example and the commands to compile and run a record function as a graph.
+The version command prints `diagram-language 3.10.0-alpha4`. The invoice returns line amounts `[6,8]` and a total of `14`. Open `docs/FUNCTIONAL_LANGUAGE.md` in the extracted folder for the inventory example and the commands to compile and run a record function as a graph.

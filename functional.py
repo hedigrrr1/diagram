@@ -247,7 +247,12 @@ class Infer:
                 self.plan_info[id(e)] = info
             return self.apply(y)
         if tag=='if':
-            self.unify(self.infer(e[1],env,ctors),BOOL); a=self.infer(e[2],env,ctors); b=self.infer(e[3],env,ctors); self.unify(a,b); return self.apply(a)
+            self.unify(self.infer(e[1],env,ctors),BOOL)
+            a=self.infer(e[2],env,ctors); b=self.infer(e[3],env,ctors)
+            self.unify(a,b)
+            self.plan_info[id(e)] = plan_effects.join(
+                self.plan_info.get(id(e[2])), self.plan_info.get(id(e[3])))
+            return self.apply(a)
         if tag == 'let_pattern':
             _, pattern, rhs, body = e
             bindings = {}

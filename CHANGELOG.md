@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.0-alpha4
+
+- Join branch-specific known footprints into conservative read/write summaries. Statically check tensors against every footprint possible at a runtime choice.
+- Retain rejection when a plan footprint is unknown. Add tests for disjoint branch unions and branches whose possible footprint conflicts.
+
 ## 3.10.0-alpha3
 
 - Reject tensor composition during type checking when a plan footprint is unknown. Preserve static footprints through ordinary aliases, runtime-selected values, and curried wrapper constraints. Known conflicting footprints still receive a direct interference error.

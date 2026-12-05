@@ -1,0 +1,4 @@
+import "../permissions.cat" as vault;
+let selected condition =
+    if condition then vault.write_left else vault.write_right
+in tensor_plan(selected(true), vault.roundtrip)

@@ -41,6 +41,24 @@ def parallel(left, right, pending):
     return constraint
 
 
+def join(left, right):
+    """Overapproximate effects from either runtime branch."""
+    if isinstance(left, Footprint) and isinstance(right, Footprint):
+        return Footprint(left.reads | right.reads, left.writes | right.writes)
+    if isinstance(left, Function) and isinstance(right, Function) and left.param is right.param:
+        obligations = []
+        for a, b in zip(left.requires, right.requires):
+            obligations.append(join(a, b))
+        if len(left.requires) == len(right.requires):
+            result = join(left.result, right.result)
+            return Function(left.param, result, tuple(obligations))
+    if left == right:
+        return left
+    if left is None and right is None:
+        return None
+    return Unknown('one or more control-flow branches have unknown effects')
+
+
 def apply(fn, arg, pending):
     if fn == 'tensor_plan':
         return First(arg)
