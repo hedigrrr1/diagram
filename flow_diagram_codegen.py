@@ -10,6 +10,7 @@ from modules import ModuleLoader, evaluate, with_arguments
 
 SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_scalar.df'
 VALUE_SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_value.df'
+IO_SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_io.df'
 CONSTRUCTORS = {'add': 'Add', 'sub': 'Sub', 'mul': 'Mul', 'neg': 'Neg',
                 'inc': 'Inc', 'dec': 'Dec', 'double': 'Double',
                 'div_int': 'Div', 'mod_int': 'Mod', 'eq': 'Eq',
@@ -20,7 +21,7 @@ TEXT_CONSTRUCTORS = {'upper': 'Upper', 'reverse': 'Reverse',
 BATCH = 128
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=3)
 def _unit(source):
     return ModuleLoader.for_file(source).functional(source)
 
@@ -86,3 +87,22 @@ def emit_operations(block):
 
 def emit_value_block(block):
     return emit_block(block, value_mode=True)
+
+
+def emit_io(program, value_mode):
+    """Return per-argument and per-result C lines from the Diagram frontend."""
+    codes = {'Int': 0, 'Bool': 1, 'Unit': 2, 'Text': 3}
+    if any(typ not in codes or (typ == 'Text' and not value_mode)
+           for typ in (*program.params, *program.results)):
+        raise DiagramError('Diagram native interface received unsupported type')
+    argument = {'value_mode': value_mode,
+                'params': [codes[typ] for typ in program.params],
+                'results': [codes[typ] for typ in program.results]}
+    emitted = encode(evaluate(with_arguments(_unit(IO_SOURCE), [argument]), fuel=1_000_000))
+    if (type(emitted) is not dict or set(emitted) != {'inputs', 'outputs'} or
+            any(type(emitted[key]) is not list or
+                len(emitted[key]) != len(argument['params' if key == 'inputs' else 'results']) or
+                any(type(item) is not str or not item or '\0' in item
+                    for item in emitted[key]) for key in ('inputs', 'outputs'))):
+        raise DiagramError('Diagram native interface returned invalid C lines')
+    return [[item.split('\n') for item in emitted[key]] for key in ('inputs', 'outputs')]

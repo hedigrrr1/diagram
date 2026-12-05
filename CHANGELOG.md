@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha27
+
+- Generate native CLI argument parsing and JSON result statements from typed Diagram source for numeric and Text-capable flow executables.
+- Check each Diagram-generated boundary fragment byte for byte against the Python reference before compiling.
+- Test all supported boundary types, mixed native outputs, and rejection of false argument and result generation.
+
 ## 3.10.0-alpha26
 
 - Move checked Text-capable `Value` register instruction and block terminator C emission into `compiler/emit_value.df`, covering all supported flow opcodes, calls, branches, jumps and returns.

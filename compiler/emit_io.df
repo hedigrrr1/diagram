@@ -1,0 +1,52 @@
+// Generate the standalone executable's typed command-line boundary in Diagram.
+// Type codes: 0 Int, 1 Bool, 2 Unit, 3 Text. Mode true uses Value registers.
+let num n = to_text(n) in
+let input mode kind index =
+  let i = num(index) in let arg = num(index + 1) in
+  let target = if mode then "input[" ++ i ++ "].n" else "input[" ++ i ++ "]" in
+  if kind == 1 then
+    "  if (!strcmp(argv[" ++ arg ++ "], \"true\") || !strcmp(argv[" ++ arg ++ "], \"1\")) " ++ target ++ " = 1;\n" ++
+    "  else if (!strcmp(argv[" ++ arg ++ "], \"false\") || !strcmp(argv[" ++ arg ++ "], \"0\")) " ++ target ++ " = 0;\n" ++
+    "  else { fputs(\"expected Boolean argument\\n\", stderr); return 2; }"
+  else if kind == 2 then
+    "  if (strcmp(argv[" ++ arg ++ "], \"null\")) {\n" ++
+    "    fputs(\"expected null Unit argument\\n\", stderr); return 2;\n" ++
+    "  }"
+  else if kind == 3 then
+    "  input[" ++ i ++ "].s = (const unsigned char*)argv[" ++ arg ++ "];\n" ++
+    "  input[" ++ i ++ "].len = strlen(argv[" ++ arg ++ "]);\n" ++
+    "  if (!valid_utf8(input[" ++ i ++ "].s, input[" ++ i ++ "].len)) {\n" ++
+    "    fputs(\"expected valid UTF-8 Text argument\\n\", stderr); return 2;\n" ++
+    "  }"
+  else
+    "  char *end" ++ i ++ "; errno = 0;\n" ++
+    "  intmax_t value" ++ i ++ " = strtoimax(argv[" ++ arg ++ "], &end" ++ i ++ ", 10);\n" ++
+    "  if (errno == ERANGE || !argv[" ++ arg ++ "][0] || *end" ++ i ++ " || value" ++ i ++ " < INT64_MIN || value" ++ i ++ " > INT64_MAX) {\n" ++
+    "    fputs(\"expected signed 64-bit integer\\n\", stderr); return 2;\n" ++
+    "  }\n" ++
+    "  " ++ target ++ " = (int64_t)value" ++ i ++ ";"
+in
+let output mode kind index =
+  let i = num(index) in
+  let field = if mode then "output[" ++ i ++ "].n" else "output[" ++ i ++ "]" in
+  let prefix = if index == 0 then "" else "  fputc(',', stdout);\n" in
+  prefix ++
+  (if kind == 1 then "  fputs(" ++ field ++ " ? \"true\" : \"false\", stdout);"
+   else if kind == 2 then "  fputs(\"null\", stdout);"
+   else if kind == 3 then "  json_text(output[" ++ i ++ "]);"
+   else "  printf(\"%\" PRId64, " ++ field ++ ");")
+in
+let rec reverse xs acc = match xs with
+  | [] -> acc
+  | [x, ..tail] -> reverse(tail, [x, ..acc])
+end in
+let rec inputs mode kinds index acc = match kinds with
+  | [] -> reverse(acc, [])
+  | [kind, ..tail] -> inputs(mode, tail, index + 1, [input(mode,kind,index), ..acc])
+end in
+let rec outputs mode kinds index acc = match kinds with
+  | [] -> reverse(acc, [])
+  | [kind, ..tail] -> outputs(mode, tail, index + 1, [output(mode,kind,index), ..acc])
+end in
+fun spec -> {inputs=inputs(spec.value_mode,spec.params,0,[]),
+             outputs=outputs(spec.value_mode,spec.results,0,[])}

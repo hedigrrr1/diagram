@@ -301,12 +301,52 @@ def reference_terminator(end):
     return rows
 
 
+def reference_input(typ, i):
+    """Python reference for a Value-register CLI argument parser."""
+    if typ == 'Bool':
+        return [f'  if (!strcmp(argv[{i+1}], "true") || !strcmp(argv[{i+1}], "1")) input[{i}].n = 1;',
+                f'  else if (!strcmp(argv[{i+1}], "false") || !strcmp(argv[{i+1}], "0")) input[{i}].n = 0;',
+                '  else { fputs("expected Boolean argument\\n", stderr); return 2; }']
+    if typ == 'Unit':
+        return [f'  if (strcmp(argv[{i+1}], "null")) {{',
+                '    fputs("expected null Unit argument\\n", stderr); return 2;',
+                '  }']
+    if typ == 'Text':
+        return [f'  input[{i}].s = (const unsigned char*)argv[{i+1}];',
+                f'  input[{i}].len = strlen(argv[{i+1}]);',
+                f'  if (!valid_utf8(input[{i}].s, input[{i}].len)) {{',
+                '    fputs("expected valid UTF-8 Text argument\\n", stderr); return 2;',
+                '  }']
+    return [f'  char *end{i}; errno = 0;',
+            f'  intmax_t value{i} = strtoimax(argv[{i+1}], &end{i}, 10);',
+            f'  if (errno == ERANGE || !argv[{i+1}][0] || *end{i} || value{i} < INT64_MIN || value{i} > INT64_MAX) {{',
+            '    fputs("expected signed 64-bit integer\\n", stderr); return 2;',
+            '  }', f'  input[{i}].n = (int64_t)value{i};']
+
+
+def reference_output(typ, i):
+    """Python reference for one Value-register JSON result."""
+    rows = ["  fputc(',', stdout);"] if i else []
+    if typ == 'Bool':
+        rows.append(f'  fputs(output[{i}].n ? "true" : "false", stdout);')
+    elif typ == 'Unit':
+        rows.append('  fputs("null", stdout);')
+    elif typ == 'Text':
+        rows.append(f'  json_text(output[{i}]);')
+    else:
+        rows.append(f'  printf("%" PRId64, output[{i}].n);')
+    return rows
+
+
 def emit_c_text(program):
-    from flow_diagram_codegen import emit_value_block
+    from flow_diagram_codegen import emit_value_block, emit_io
     if any(len(b.signature.params) > MAX_TEXT_WIDTH for b in program.blocks):
         raise DiagramError('native Text flow supports at most 64 parameters per block')
     if any(len(b.ops) > MAX_TEXT_BLOCK_OPS for b in program.blocks):
         raise DiagramError('native Text flow supports at most 256 operations per block')
+    input_rows, output_rows = emit_io(program, True)
+    if len(input_rows) != len(program.params) or len(output_rows) != len(program.results):
+        raise DiagramError('Diagram native interface omitted a boundary')
     digest = sha256(program.dumps().encode()).hexdigest()
     width = max(1, *(len(b.signature.params) for b in program.blocks))
     outputs = max(1, len(program.results))
@@ -364,27 +404,10 @@ def emit_c_text(program):
         f'  if (argc != {len(program.params) + 1}) {{ fputs("wrong argument count\\n", stderr); return 2; }}',
         '  Value input[ARG_WIDTH] = {0};',
     ]
-    for i, typ in enumerate(program.params):
-        if typ == 'Bool':
-            lines += [f'  if (!strcmp(argv[{i+1}], "true") || !strcmp(argv[{i+1}], "1")) input[{i}].n = 1;',
-                      f'  else if (!strcmp(argv[{i+1}], "false") || !strcmp(argv[{i+1}], "0")) input[{i}].n = 0;',
-                      '  else { fputs("expected Boolean argument\\n", stderr); return 2; }']
-        elif typ == 'Unit':
-            lines += [f'  if (strcmp(argv[{i+1}], "null")) {{',
-                      '    fputs("expected null Unit argument\\n", stderr); return 2;',
-                      '  }']
-        elif typ == 'Text':
-            lines += [f'  input[{i}].s = (const unsigned char*)argv[{i+1}];',
-                      f'  input[{i}].len = strlen(argv[{i+1}]);',
-                      f'  if (!valid_utf8(input[{i}].s, input[{i}].len)) {{',
-                      '    fputs("expected valid UTF-8 Text argument\\n", stderr); return 2;',
-                      '  }']
-        else:
-            lines += [f'  char *end{i}; errno = 0;',
-                      f'  intmax_t value{i} = strtoimax(argv[{i+1}], &end{i}, 10);',
-                      f'  if (errno == ERANGE || !argv[{i+1}][0] || *end{i} || value{i} < INT64_MIN || value{i} > INT64_MAX) {{',
-                      '    fputs("expected signed 64-bit integer\\n", stderr); return 2;',
-                      '  }', f'  input[{i}].n = (int64_t)value{i};']
+    for i, (typ, emitted) in enumerate(zip(program.params, input_rows)):
+        if emitted != reference_input(typ, i):
+            raise DiagramError(f'Diagram native interface disagrees with Python for argument {i}')
+        lines += emitted
     lines += ['  Value output[OUT_WIDTH] = {0};', '  uint64_t fuel = 100000;',
               f'  size_t memory = {MAX_TEXT_MEMORY};',
               '  int status = run_block(0, input, output, &fuel, 0, &memory);',
@@ -392,16 +415,9 @@ def emit_c_text(program):
               '    const char *errors[] = {"ok", "integer overflow", "invalid block", "fuel exhausted", "call depth exceeded", "integer division by zero", "Text memory limit exhausted", "invalid internal UTF-8 Text"};',
               '    fprintf(stderr, "%s\\n", status <= 7 ? errors[status] : "native flow failure");',
               '    return 3;', '  }', '  fputs("{\\"values\\":[", stdout);']
-    for i, typ in enumerate(program.results):
-        if i:
-            lines.append("  fputc(',', stdout);")
-        if typ == 'Bool':
-            lines.append(f'  fputs(output[{i}].n ? "true" : "false", stdout);')
-        elif typ == 'Unit':
-            lines.append('  fputs("null", stdout);')
-        elif typ == 'Text':
-            lines.append(f'  json_text(output[{i}]);')
-        else:
-            lines.append(f'  printf("%" PRId64, output[{i}].n);')
+    for i, (typ, emitted) in enumerate(zip(program.results, output_rows)):
+        if emitted != reference_output(typ, i):
+            raise DiagramError(f'Diagram native interface disagrees with Python for result {i}')
+        lines += emitted
     lines += ['  fputs("]}\\n", stdout);', '  return 0;', '}', '']
     return '\n'.join(lines)

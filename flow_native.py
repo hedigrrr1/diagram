@@ -66,6 +66,35 @@ def reference_operation(op, register):
     return [f'        int64_t {dest} = r{op[1]} {cmp} r{op[2]};']
 
 
+def reference_input(typ, i):
+    """Python reference for a scalar CLI argument parser."""
+    if typ == 'Bool':
+        return [f'  if (!strcmp(argv[{i+1}], "true") || !strcmp(argv[{i+1}], "1")) input[{i}] = 1;',
+                f'  else if (!strcmp(argv[{i+1}], "false") || !strcmp(argv[{i+1}], "0")) input[{i}] = 0;',
+                '  else { fputs("expected Boolean argument\\n", stderr); return 2; }']
+    if typ == 'Unit':
+        return [f'  if (strcmp(argv[{i+1}], "null")) {{',
+                '    fputs("expected null Unit argument\\n", stderr); return 2;',
+                '  }']
+    return [f'  char *end{i}; errno = 0;',
+            f'  intmax_t value{i} = strtoimax(argv[{i+1}], &end{i}, 10);',
+            f'  if (errno == ERANGE || !argv[{i+1}][0] || *end{i} || value{i} < INT64_MIN || value{i} > INT64_MAX) {{',
+            '    fputs("expected signed 64-bit integer\\n", stderr); return 2;',
+            '  }', f'  input[{i}] = (int64_t)value{i};']
+
+
+def reference_output(typ, i):
+    """Python reference for one scalar JSON result."""
+    rows = ["  fputc(',', stdout);"] if i else []
+    if typ == 'Bool':
+        rows.append(f'  fputs(output[{i}] ? "true" : "false", stdout);')
+    elif typ == 'Unit':
+        rows.append('  fputs("null", stdout);')
+    else:
+        rows.append(f'  printf("%" PRId64, output[{i}]);')
+    return rows
+
+
 def emit_c(program):
     if not isinstance(program, Program):
         raise DiagramError('native flow build requires a checked flow program')
@@ -87,7 +116,10 @@ def emit_c(program):
     if uses_text:
         from flow_native_text import emit_c_text
         return emit_c_text(program)
-    from flow_diagram_codegen import emit_block
+    from flow_diagram_codegen import emit_block, emit_io
+    input_rows, output_rows = emit_io(program, False)
+    if len(input_rows) != len(program.params) or len(output_rows) != len(program.results):
+        raise DiagramError('Diagram native interface omitted a boundary')
     width = max(1, *(len(b.signature.params) for b in program.blocks))
     outputs = max(1, len(program.results))
     digest = sha256(program.dumps().encode()).hexdigest()
@@ -153,36 +185,20 @@ def emit_c(program):
         f'  if (argc != {len(program.params) + 1}) {{ fputs("wrong argument count\\n", stderr); return 2; }}',
         '  int64_t input[ARG_WIDTH] = {0};',
     ]
-    for i, typ in enumerate(program.params):
-        if typ == 'Bool':
-            lines += [f'  if (!strcmp(argv[{i+1}], "true") || !strcmp(argv[{i+1}], "1")) input[{i}] = 1;',
-                      f'  else if (!strcmp(argv[{i+1}], "false") || !strcmp(argv[{i+1}], "0")) input[{i}] = 0;',
-                      '  else { fputs("expected Boolean argument\\n", stderr); return 2; }']
-        elif typ == 'Unit':
-            lines += [f'  if (strcmp(argv[{i+1}], "null")) {{',
-                      '    fputs("expected null Unit argument\\n", stderr); return 2;',
-                      '  }']
-        else:
-            lines += [f'  char *end{i}; errno = 0;',
-                      f'  intmax_t value{i} = strtoimax(argv[{i+1}], &end{i}, 10);',
-                      f'  if (errno == ERANGE || !argv[{i+1}][0] || *end{i} || value{i} < INT64_MIN || value{i} > INT64_MAX) {{',
-                      '    fputs("expected signed 64-bit integer\\n", stderr); return 2;',
-                      '  }', f'  input[{i}] = (int64_t)value{i};']
+    for i, (typ, emitted) in enumerate(zip(program.params, input_rows)):
+        if emitted != reference_input(typ, i):
+            raise DiagramError(f'Diagram native interface disagrees with Python for argument {i}')
+        lines += emitted
     lines += ['  int64_t output[OUT_WIDTH] = {0};', '  uint64_t fuel = 100000;',
               '  int status = run_block(0, input, output, &fuel, 0);',
               '  if (status) {',
               '    const char *errors[] = {"ok", "integer overflow", "invalid block", "fuel exhausted", "call depth exceeded", "integer division by zero"};',
               '    fprintf(stderr, "%s\\n", status <= 5 ? errors[status] : "native flow failure");',
               '    return 3;', '  }', '  fputs("{\\"values\\":[", stdout);']
-    for i, typ in enumerate(program.results):
-        if i:
-            lines.append('  fputc(\',\', stdout);')
-        if typ == 'Bool':
-            lines.append(f'  fputs(output[{i}] ? "true" : "false", stdout);')
-        elif typ == 'Unit':
-            lines.append('  fputs("null", stdout);')
-        else:
-            lines.append(f'  printf("%" PRId64, output[{i}]);')
+    for i, (typ, emitted) in enumerate(zip(program.results, output_rows)):
+        if emitted != reference_output(typ, i):
+            raise DiagramError(f'Diagram native interface disagrees with Python for result {i}')
+        lines += emitted
     lines += ['  fputs("]}\\n", stdout);', '  return 0;', '}', '']
     return '\n'.join(lines)
 
