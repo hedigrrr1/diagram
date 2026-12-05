@@ -17,7 +17,7 @@ from effects import (Cell, Outcome, Fragment, Footprint, EMPTY, EFFECT_OPS,
 import permissions as caps
 from scalar import decimal_text
 
-LANGUAGE_VERSION = '3.10.0-alpha6'
+LANGUAGE_VERSION = '3.10.0-alpha7'
 
 
 class DiagramError(ValueError):
@@ -220,19 +220,56 @@ class Diagram:
             # to effectful nodes. Pure ancestry cannot participate in a conflict.
             pred = self.predecessors()
             reachable = {}
-            prior = []
+            effect_nodes = []
+            writes_exact = defaultdict(int)
+            writes_wild = defaultdict(int)
+            writes_by_kind = defaultdict(int)
+            accesses_exact = defaultdict(int)
+            accesses_wild = defaultdict(int)
+            accesses_by_kind = defaultdict(int)
             for node in self.nodes:
                 mask = 0
                 for parent in pred[node.id]:
                     mask |= reachable[parent]
                 effect = effects[node.id]
                 if effect.locations:
-                    for previous, bit in prior:
-                        if not mask & bit and effects[previous].conflicts(effect):
+                    candidate_mask = 0
+                    for kind, name in effect.locations:
+                        if name is None:
+                            candidate_mask |= writes_by_kind[kind]
+                        else:
+                            candidate_mask |= writes_exact[kind, name] | writes_wild[kind]
+                    if effect.writes:
+                        for kind, name in effect.writes:
+                            if name is None:
+                                candidate_mask |= accesses_by_kind[kind]
+                            else:
+                                candidate_mask |= accesses_exact[kind, name] | accesses_wild[kind]
+                    # Ignore all candidates already ordered before this node in
+                    # one bigint operation; inspect only potentially unordered
+                    # effects, then apply the exact alias predicate.
+                    unordered = candidate_mask & ~mask
+                    while unordered:
+                        bit = unordered & -unordered
+                        previous = effect_nodes[bit.bit_length() - 1]
+                        if effects[previous].conflicts(effect):
                             raise DiagramError(f'unordered interference between nodes {previous} and {node.id}')
-                    bit = 1 << len(prior)
-                    prior.append((node.id, bit))
+                        unordered ^= bit
+                    bit = 1 << len(effect_nodes)
+                    effect_nodes.append(node.id)
                     mask |= bit
+                    for kind, name in effect.locations:
+                        accesses_by_kind[kind] |= bit
+                        if name is None:
+                            accesses_wild[kind] |= bit
+                        else:
+                            accesses_exact[kind, name] |= bit
+                    for kind, name in effect.writes:
+                        writes_by_kind[kind] |= bit
+                        if name is None:
+                            writes_wild[kind] |= bit
+                        else:
+                            writes_exact[kind, name] |= bit
                 reachable[node.id] = mask
         if (type(self.inferred_orders) is not tuple or len(set(self.inferred_orders))!=len(self.inferred_orders)
                 or not set(self.inferred_orders)<=set(self.orders)

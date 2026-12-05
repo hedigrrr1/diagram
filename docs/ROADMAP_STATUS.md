@@ -1,4 +1,4 @@
-# Master roadmap status — v3.10.0-alpha2
+# Master roadmap status — v3.10.0-alpha7
 
 Basis: the supplied 20-page `Diagram — Master development roadmap`, sections
 1–24 and release roadmap on page 19. Status is restricted to the executable
@@ -8,7 +8,7 @@ engineering milestone is complete.
 
 Version 3.10.0-alpha2 adds static tensor checks for known plans and wrappers, public nominal data types and bounded missing/unreachable pattern diagnostics. The functional and graph execution paths still use different representations. A common typed IR for branches, recursion and resource operations remains a development priority. See [release scope](ALPHA2_LANGUAGE.md).
 
-Version 3.10.0-alpha6 preserves known plan footprints through imported functional records and wrappers, immutable updates, and record/pair destructuring. Version 3.10.0-alpha1 develops the functional language in sections 4–6, 18 and 24. Its new functional stack VM runs recursive, higher-order programs on JSON records and lists. The graph backend can specialize straight-line record programs across modules. Run the [invoice and graph examples](FUNCTIONAL_LANGUAGE.md) to exercise both paths.
+Version 3.10.0-alpha7 reduces validator conflict scans through conservative location indexing and bitset reachability filtering; exact conflict checks remain authoritative. Version 3.10.0-alpha6 preserves known plan footprints through imported functional records and wrappers, immutable updates, and record/pair destructuring. Version 3.10.0-alpha1 develops the functional language in sections 4–6, 18 and 24. Its new functional stack VM runs recursive, higher-order programs on JSON records and lists. The graph backend can specialize straight-line record programs across modules. Run the [invoice and graph examples](FUNCTIONAL_LANGUAGE.md) to exercise both paths.
 
 Version 3.9.0-alpha3 implements an executable Lean scalar compiler and a mechanized check of
 individual graph/bytecode pairs. Its scheduling theorem covers every order

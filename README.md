@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha6 carries conservative plan footprints through runtime branches and imported functional modules. A tensor is accepted only when both selected plan footprints are known and provably disjoint. Curried wrappers preserve pending constraints. The release also adds public algebraic types, match diagnostics and faster validation for pure graphs. See the [current contracts and examples](docs/ALPHA6_LANGUAGE.md).
+Version 3.10.0-alpha7 indexes effect conflicts during graph validation. It checks conservative candidates with the existing exact alias rule and skips candidates already ordered by graph reachability. The previous alpha6 increment carries known plan footprints through imported records and functional wrappers. See the [current contracts and examples](docs/ALPHA7_LANGUAGE.md).
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 

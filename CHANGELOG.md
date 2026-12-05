@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha7
+
+- Index effectful locations during validation, including exact, wildcard and resource-kind candidates. Preserve the exact conflict predicate and skip candidates already ordered by graph reachability.
+- Document focused test results and the local native-toolchain failure without claiming a full suite pass.
+
+
 ## 3.10.0-alpha6
 
 - Preserve effect summaries through immutable record updates and record/pair destructuring.
