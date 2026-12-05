@@ -1,0 +1,43 @@
+import "@std/list.df" as lists;
+
+// Lazy tails over an eager head. Each tail is a Unit -> Stream<a> thunk.
+pub type Stream<a> = Empty | Cons(a, Unit -> Stream<a>);
+
+let {rev, ..} = lists in
+let singleton x = Cons(x, fun _ -> Empty) in
+let rec from n = Cons(n, fun _ -> from(n + 1)) in
+let rec iterate f x = Cons(x, fun _ -> iterate(f, f(x))) in
+let rec map f stream = match stream with
+    Empty -> Empty
+  | Cons(value, tail) -> Cons(f(value), fun _ -> map(f, tail(())))
+end in
+let rec filter predicate stream = match stream with
+    Empty -> Empty
+  | Cons(value, tail) ->
+      if predicate(value) then Cons(value, fun _ -> filter(predicate, tail(())))
+      else filter(predicate, tail(()))
+end in
+let rec gather count stream reversed =
+    if count <= 0 then rev(reversed) else
+    match stream with
+        Empty -> rev(reversed)
+      | Cons(value, tail) ->
+          if count == 1 then rev([value, ..reversed])
+          else gather(count - 1, tail(()), [value, ..reversed])
+    end in
+let take count stream = gather(count, stream, []) in
+let rec drop count stream =
+    if count <= 0 then stream else
+    match stream with
+        Empty -> Empty
+      | Cons(_, tail) -> drop(count - 1, tail(()))
+    end in
+let rec zipWith combine left right = match left with
+    Empty -> Empty
+  | Cons(x, leftTail) -> match right with
+        Empty -> Empty
+      | Cons(y, rightTail) -> Cons(combine(x, y), fun _ ->
+          zipWith(combine, leftTail(()), rightTail(())))
+    end
+end in
+{singleton, from, iterate, map, filter, take, drop, zipWith}

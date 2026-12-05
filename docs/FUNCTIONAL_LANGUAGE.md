@@ -73,6 +73,19 @@ python3.12 catlang.py fun examples/records/reorder.df \
 
 Only tea is below its minimum. The program orders three cases, yielding `[{"sku":"tea","cases":3}]`.
 
+## Lazy-tail streams
+
+The bundled `@std/stream.df` defines `Stream<a> = Empty | Cons(a, Unit -> Stream<a>)`. A stream node computes its head when constructed and stores its tail in a function. The tail is called only when a consumer advances. Tails are not memoized: advancing the same node more than once recomputes its successor. This is call-by-name for the tail, rather than call-by-need.
+
+The library exports `singleton`, `from`, `iterate`, `map`, `filter`, `take`, `drop` and `zipWith`. `from` and `iterate` can produce unbounded streams; `take` is the boundary for materializing a finite list. Its accumulator uses tail calls, and it does not force the next tail once it has collected the requested last element. A filter must keep advancing until it finds a matching head, so filtering a stream with no later match may run until the evaluation fuel limit.
+
+```sh
+python3.12 catlang.py fun examples/streams.df
+python3.12 catlang.py fun examples/streams.df --engine vm
+```
+
+The example generates even numbers, squares, skips a prefix and combines two infinite streams. Both engines return the same finite results. `tests/test_streams.py` also places a failing computation behind a tail: reading the head succeeds, while asking for the second element evaluates the failure.
+
 ## Compiling a functional program
 
 ```sh

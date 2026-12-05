@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha8
+
+- Add a public `Stream<a>` standard-library type with delayed tails, infinite generators, `map`, `filter`, `take`, `drop` and `zipWith`.
+- Make finite-prefix collection tail recursive and stop exactly at the requested prefix, without forcing the following tail.
+- Exercise demand behavior, infinite transformations and 3,000-element prefixes in both functional engines.
+
 ## 3.10.0-alpha7
 
 - Index effectful locations during validation, including exact, wildcard and resource-kind candidates. Preserve the exact conflict predicate and skip candidates already ordered by graph reachability.

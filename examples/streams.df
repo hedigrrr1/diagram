@@ -1,0 +1,9 @@
+import "@std/stream.df" as streams;
+
+let {from, iterate, map, filter, take, drop, zipWith, ..} = streams in
+{
+  evens = take(4, filter(fun n -> n % 2 == 0, from(1))),
+  squares = take(4, map(fun n -> n * n, from(1))),
+  shifted = take(3, drop(5, from(0))),
+  paired = take(3, zipWith(fun x y -> x + y, from(10), iterate(fun x -> x + 2, 1)))
+}
