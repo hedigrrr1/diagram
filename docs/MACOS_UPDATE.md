@@ -1,4 +1,4 @@
-# Update Diagram to 3.10.0-alpha22 on macOS
+# Update Diagram to 3.10.0-alpha23 on macOS
 
 The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
@@ -11,7 +11,7 @@ git pull --ff-only origin main
 python3.12 catlang.py --version
 ```
 
-The version command prints `diagram-language 3.10.0-alpha22`. If the checkout has local edits, save or commit them before pulling.
+The version command prints `diagram-language 3.10.0-alpha23`. If the checkout has local edits, save or commit them before pulling.
 
 ## Build and run a standalone program
 
@@ -22,6 +22,15 @@ python3.12 catlang.py flow-native-build examples/flow-multi.df /tmp/diagram-sum
 ```
 
 The executable prints `{"values":[60]}`. The second command runs without Python. The [standalone flow guide](ALPHA18_NATIVE.md) and [roadmap status](ROADMAP_STATUS.md) describe the supported types, 64-bit limit and compiler direction.
+
+Unicode Text and Unit now work in this native flow path. For example:
+
+```sh
+python3.12 catlang.py flow-native-build examples/demo.cat /tmp/diagram-shout --name shout
+/tmp/diagram-shout 'Straße'
+```
+
+The executable prints `{"values":["STRASSE"]}`. See the [native Text guide](ALPHA23_NATIVE_TEXT.md) for UTF-8, Unicode version and memory limits.
 
 `flow-native-build` runs bounded integer and Boolean constant propagation written in Diagram, then checks proposed folds and branch choices against the native Diagram kernel and Python reference. The pass now receives typed `Instr` values and can emit a reusable artifact through `flow-optimize`. See the [compiler stage guide](ALPHA22_TYPED_PASS.md); add `--no-diagram-fold` to compare an unoptimized build.
 
@@ -49,12 +58,12 @@ python3.12 catlang.py flow-native-build /tmp/diagram-branch.flow.json /tmp/diagr
 
 ## Install from the release ZIP
 
-The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha22.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha23.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-mkdir -p diagram-alpha22-zip
-unzip -q diagram-github-v3.10.0-alpha22.zip -d diagram-alpha22-zip
-cd diagram-alpha22-zip/diagram
+mkdir -p diagram-alpha23-zip
+unzip -q diagram-github-v3.10.0-alpha23.zip -d diagram-alpha23-zip
+cd diagram-alpha23-zip/diagram
 python3.12 catlang.py --version
 ```

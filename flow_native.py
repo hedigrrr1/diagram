@@ -1,4 +1,4 @@
-"""Ahead-of-time host executable for checked Int/Bool flow programs."""
+"""Ahead-of-time host executable for checked scalar flow programs."""
 from __future__ import annotations
 
 from hashlib import sha256
@@ -14,6 +14,7 @@ from native import fits, _literal
 SUPPORTED = frozenset({'add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double',
                        'eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int',
                        'not', 'div_int', 'mod_int'})
+TEXT_OPS = frozenset({'upper', 'reverse', 'concat', 'length', 'to_text'})
 MAX_BLOCKS = 512
 MAX_OPS = 10000
 
@@ -23,15 +24,22 @@ def emit_c(program):
         raise DiagramError('native flow build requires a checked flow program')
     if len(program.blocks) > MAX_BLOCKS or sum(len(b.ops) for b in program.blocks) > MAX_OPS:
         raise DiagramError('native flow block/instruction budget exceeded')
+    uses_text = False
     for block in program.blocks:
-        if any(t not in ('Int', 'Bool') for t in (*block.signature.params, *block.signature.results)):
-            raise DiagramError('native flow supports only Int and Bool')
+        if any(t not in ('Int', 'Bool', 'Unit', 'Text') for t in (*block.signature.params, *block.signature.results)):
+            raise DiagramError('native flow supports only Int, Bool, Unit and Text')
+        uses_text |= 'Text' in (*block.signature.params, *block.signature.results)
         for op in block.ops:
             if op[0] == 'const':
-                if type(op[1]) not in (int, bool) or (type(op[1]) is int and not fits(op[1])):
-                    raise DiagramError('native flow constant must fit signed 64-bit Int or Bool')
-            elif op[0] != 'call' and op[0] not in SUPPORTED:
+                if type(op[1]) not in (int, bool, type(None), str) or (type(op[1]) is int and not fits(op[1])):
+                    raise DiagramError('native flow constant must fit signed 64-bit Int, Bool, Unit or Text')
+                uses_text |= type(op[1]) is str
+            elif op[0] != 'call' and op[0] not in SUPPORTED and op[0] not in TEXT_OPS:
                 raise DiagramError(f'native flow does not support {op[0]}')
+            uses_text |= op[0] in TEXT_OPS
+    if uses_text:
+        from flow_native_text import emit_c_text
+        return emit_c_text(program)
     width = max(1, *(len(b.signature.params) for b in program.blocks))
     outputs = max(1, len(program.results))
     digest = sha256(program.dumps().encode()).hexdigest()
@@ -68,7 +76,7 @@ def emit_c(program):
             tag = op[0]
             dest = f'r{register}'
             if tag == 'const':
-                value = int(op[1])
+                value = int(op[1]) if op[1] is not None else 0
                 lines.append(f'        int64_t {dest} = {_literal(value)};')
             elif tag == 'call':
                 target, refs = op[1:]
@@ -132,6 +140,10 @@ def emit_c(program):
             lines += [f'  if (!strcmp(argv[{i+1}], "true") || !strcmp(argv[{i+1}], "1")) input[{i}] = 1;',
                       f'  else if (!strcmp(argv[{i+1}], "false") || !strcmp(argv[{i+1}], "0")) input[{i}] = 0;',
                       '  else { fputs("expected Boolean argument\\n", stderr); return 2; }']
+        elif typ == 'Unit':
+            lines += [f'  if (strcmp(argv[{i+1}], "null")) {{',
+                      '    fputs("expected null Unit argument\\n", stderr); return 2;',
+                      '  }']
         else:
             lines += [f'  char *end{i}; errno = 0;',
                       f'  intmax_t value{i} = strtoimax(argv[{i+1}], &end{i}, 10);',
@@ -149,6 +161,8 @@ def emit_c(program):
             lines.append('  fputc(\',\', stdout);')
         if typ == 'Bool':
             lines.append(f'  fputs(output[{i}] ? "true" : "false", stdout);')
+        elif typ == 'Unit':
+            lines.append('  fputs("null", stdout);')
         else:
             lines.append(f'  printf("%" PRId64, output[{i}]);')
     lines += ['  fputs("]}\\n", stdout);', '  return 0;', '}', '']

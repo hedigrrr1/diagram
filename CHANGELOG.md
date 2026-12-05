@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha23
+
+- Extend standalone flow executables to `Unit` and Unicode `Text`, including `upper`, `reverse`, `concat`, `length` and `to_text` with mixed boundaries, calls and branches.
+- Pin native uppercasing to a generated Unicode 15.0.0 table; validate UTF-8 input, escape JSON output and bound Text allocation, constant size and parameter width.
+- Compare native behavior with the Python reference and exercise invalid UTF-8, Unicode expansions, embedded control bytes, Unit, calls, branches and memory exhaustion.
+
 ## 3.10.0-alpha22
 
 - Give the Diagram constant propagation pass a public `Instr` algebraic type instead of numeric instruction tags at its host boundary.

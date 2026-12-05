@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha22 builds standalone host executables from the checked `Int`/`Bool` flow fragment. Its Diagram-authored compiler pass now receives a public algebraic instruction type and can run independently through `flow-optimize`, which emits canonical checked flow JSON. A native Diagram kernel and the Python reference check its proposals. Python still parses, checks, and emits code at build time. The resulting executable runs without Python. See the [compiler stage guide](docs/ALPHA22_TYPED_PASS.md) and [native flow guide](docs/ALPHA18_NATIVE.md).
+Version 3.10.0-alpha23 builds standalone host executables for checked `Int`, `Bool`, `Unit` and Unicode `Text` flow programs. Python remains the reference and build-time compiler; the executable runs without it. The Diagram-authored compiler pass uses typed instructions and emits checked artifacts through `flow-optimize`. See the [native Text guide](docs/ALPHA23_NATIVE_TEXT.md) and [compiler stage guide](docs/ALPHA22_TYPED_PASS.md).
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 

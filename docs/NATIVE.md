@@ -6,7 +6,7 @@ Apple's Command Line Tools provide `cc` (`xcode-select --install` if needed).
 The native backend targets the host architecture; there is no cross-compiler
 or bundled machine-code binary.
 
-The checked `Int`/`Bool` flow fragment also builds a standalone host executable:
+The checked `Int`/`Bool`/`Unit`/`Text` flow fragment also builds a standalone host executable:
 
 ```sh
 python3.12 catlang.py flow-native-build examples/flow-multi.df /tmp/diagram-sum
@@ -15,7 +15,7 @@ python3.12 catlang.py flow-native-build examples/flow-multi.df /tmp/diagram-sum
 
 The second command runs directly as machine code, without Python. This path
 supports branches and recursion with explicit 64-bit overflow and fuel errors.
-See the [standalone flow guide](ALPHA18_NATIVE.md) for the exact scope.
+See the [native Text guide](ALPHA23_NATIVE_TEXT.md) for the current scope.
 The [compiler stage guide](ALPHA22_TYPED_PASS.md) describes Diagram-authored
 constant propagation, branch simplification and checked artifact output.
 
