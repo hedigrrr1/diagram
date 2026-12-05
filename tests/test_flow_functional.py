@@ -75,6 +75,26 @@ class FunctionalFlow(unittest.TestCase):
             'fun n -> if positive(n) then n else -n',
             range(-10, 11))
 
+    def test_top_level_scalar_captures_and_function_shadowing(self):
+        for source in (
+            'let offset = 3 in fun n -> n + offset',
+            'let offset = if 1 < 2 then 3 else 7 in fun n -> n + offset',
+            'let offset = 3 in let bump x = x + offset in fun n -> bump(n) * 2',
+            'let offset = 3 in let bump x = x + offset in let offset = 10 in bump',
+            'let bump x = x + 1 in let ignored = if true then 2 else 3 in bump',
+            'let bump x = x + 1 in let base = bump(4) in fun n -> n + base',
+            'let f x = x + 1 in let g y = f(y) in '
+            'let f x = x + 2 in fun z -> f(z) + g(z)',
+        ):
+            with self.subTest(source=source):
+                self.compare(source, range(-4, 7))
+        self.compare(
+            'let step = 2 in let rec loop n acc = '
+            'if n <= 0 then acc else loop(n - 1, acc + step) in loop',
+            ((n, acc) for n in range(12) for acc in (-2, 5)))
+        with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
+            compile_unit(prepare('let pair = (1, 2) in fun n -> n + fst(pair)'))
+
     def test_scalar_match_order_and_bindings(self):
         self.compare(
             'fun n -> match n with 0 -> 11 | 1 -> 13 | x -> x + 2 end',

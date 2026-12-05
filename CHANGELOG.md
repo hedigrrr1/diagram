@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha17
+
+- Compile top-level monomorphic scalar bindings and ordinary nonrecursive helper functions in `.df` flow programs.
+- Give each helper its own lexical snapshot of scalar bindings and function names, including shadowed names and recursive groups.
+- Add a checked entry wrapper for eager top-level scalar bindings when exporting a named function, with interpreter/VM/flow comparisons.
+
 ## 3.10.0-alpha16
 
 - Carry parser offsets on functional expression nodes and attach them to inference failures without changing expression tuples or typed IR behavior.

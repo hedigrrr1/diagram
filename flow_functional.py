@@ -28,18 +28,24 @@ def function_parts(expr):
 
 
 class Compiler:
-    def __init__(self, definitions, entry, imports):
-        names = [entry, *(name for name in definitions if name != entry)]
+    def __init__(self, definitions, entry, imports, bindings, direct_entry):
+        self.wrapper = bool(bindings) and not direct_entry
+        names = [*(['\0start'] if self.wrapper else []),
+                 entry, *(name for name in definitions if name != entry)]
         self.targets = {name: index for index, name in enumerate(names)}
         self.blocks = []
-        self.parts = {name: function_parts(definitions[name]) for name in names}
+        self.parts = {name: function_parts(definition[0]) for name, definition in definitions.items()}
         for name in names:
-            params, result, _, _ = self.parts[name]
+            params, result, _, _ = self.parts[entry if name == '\0start' else name]
             self.new_block(params, result)
         self.results = [self.parts[entry][1]]
-        self.names = names
+        self.names = [name for name in names if name != '\0start']
+        self.definitions = definitions
+        self.entry = entry
+        self.bindings = bindings
         self.imports = imports
         self.temporary = 0
+        self.current_targets = {}
 
     def new_block(self, params, result):
         index = len(self.blocks)
@@ -231,11 +237,12 @@ class Compiler:
                     if len(outputs) != 1:
                         raise DiagramError('flow graph call requires one scalar result or Unit')
                     return block, outputs[0], env
-            if name in self.targets:
-                if len(args) != len(self.parts[name][0]):
+            function = self.current_targets.get(name)
+            if function is not None:
+                if len(args) != len(self.parts[function][0]):
                     raise DiagramError(f'flow call to {name} has wrong arity')
                 block, regs, env = self.arguments(args, block, env)
-                reg = self.emit(block, 'call', self.targets[name], regs, result=scalar_type(expr.type))
+                reg = self.emit(block, 'call', self.targets[function], regs, result=scalar_type(expr.type))
                 return block, reg, env
             primitive = name.removeprefix('#operator:')
             if primitive not in {'add', 'sub', 'mul', 'neg', 'not', 'eq_int',
@@ -267,18 +274,36 @@ class Compiler:
             return
         if expr.op == 'app':
             name, args = self.op_call(expr)
-            if name in self.targets and len(args) == len(self.parts[name][0]):
+            function = self.current_targets.get(name)
+            if function is not None and len(args) == len(self.parts[function][0]):
                 block, regs, env = self.arguments(args, block, env)
-                self.blocks[block]['end'] = ['jump', self.targets[name], regs]
+                self.blocks[block]['end'] = ['jump', self.targets[function], regs]
                 return
         block, value, _ = self.value(expr, block, env)
         self.blocks[block]['end'] = ['return', [value]]
 
+    def prefix(self, bindings, block, params):
+        env = {f'\0arg{index}': index for index in range(len(params))}
+        for name, expression, visible in bindings:
+            self.current_targets = visible
+            block, value, env = self.value(expression, block, env)
+            env = {**env, name: value}
+        return block, env
+
     def compile(self):
+        if self.wrapper:
+            params, self.current_result, _, _ = self.parts[self.entry]
+            block, env = self.prefix(self.bindings, 0, params)
+            self.blocks[block]['end'] = ['jump', self.targets[self.entry],
+                                         [env[f'\0arg{index}'] for index in range(len(params))]]
         for name in self.names:
             target = self.targets[name]
             _, self.current_result, body, params = self.parts[name]
-            self.tail(body, target, {param: index for index, param in enumerate(params)})
+            _, captured, visible = self.definitions[name]
+            block, env = self.prefix(captured, target, params)
+            env.update({param: env[f'\0arg{index}'] for index, param in enumerate(params)})
+            self.current_targets = visible
+            self.tail(body, block, env)
         blocks = []
         for block in self.blocks:
             blocks.append({key: block[key] for key in ('params', 'results', 'ops', 'end')})
@@ -291,24 +316,41 @@ def compile_unit(unit):
     if expr is None:
         raise DiagramError('flow compilation requires a checked functional module')
     definitions = {}
+    bindings = []
+    visible = {}
     while expr.op in ('let', 'letrec_group'):
         if expr.op == 'let':
             name, recursive = expr.data
-            if not recursive or expr.children[0].op != 'lam':
-                break
-            definitions[name] = expr.children[0]
+            rhs = expr.children[0]
+            if rhs.op == 'lam':
+                key = f'\0def{len(definitions)}'
+                scope = {**visible, **({name: key} if recursive else {})}
+                definitions[key] = (rhs, tuple(bindings), scope)
+                visible[name] = key
+            else:
+                if recursive:
+                    raise DiagramError('flow recursive bindings require functions')
+                scalar_type(rhs.type)
+                bindings.append((name, rhs, dict(visible)))
+                visible.pop(name, None)
             expr = expr.children[1]
         else:
+            group = {name: f'\0def{len(definitions) + index}'
+                     for index, name in enumerate(expr.data)}
+            scope = {**visible, **group}
             for name, function in zip(expr.data, expr.children[:-1]):
                 if function.op != 'lam':
                     raise DiagramError('flow recursive group needs functions')
-                definitions[name] = function
+                definitions[group[name]] = (function, tuple(bindings), scope)
+            visible.update(group)
             expr = expr.children[-1]
     if expr.op == 'lam':
-        definitions['\0entry'] = expr
+        definitions['\0entry'] = (expr, tuple(bindings), dict(visible))
         entry = '\0entry'
-    elif expr.op == 'var' and expr.data in definitions:
-        entry = expr.data
+        direct_entry = True
+    elif expr.op == 'var' and expr.data in visible:
+        entry = visible[expr.data]
+        direct_entry = False
     else:
         raise DiagramError('flow compilation expects a scalar function export')
-    return Compiler(definitions, entry, unit.values).compile()
+    return Compiler(definitions, entry, unit.values, tuple(bindings), direct_entry).compile()

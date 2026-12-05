@@ -1,0 +1,5 @@
+// A helper keeps the value visible when it was declared.
+let shift = if 1 < 2 then 3 else 7 in
+let bump x = x + shift in
+let shift = 100 in
+fun n -> bump(n) + shift
