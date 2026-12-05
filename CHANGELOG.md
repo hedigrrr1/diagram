@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha35
+
+- Lower direct pair and record constructions in structural `let` patterns to scalar flow registers, including nested and open patterns, Text fields and lexical shadowing.
+- Preserve source-order field evaluation and tail-recursive jumps without allocating an aggregate in the standalone program.
+- Check interpreter, functional VM, flow and native parity, ignored-field failures and a 5,000-step recursive path.
+
 ## 3.10.0-alpha34
 
 - Add typed `eq_text : Text -> Text -> Bool` to functional source and checked flow, with exact UTF-8 equality in standalone executables.

@@ -1,0 +1,4 @@
+fun x y ->
+  let {sum, squared} = {sum=x+y, squared=x*x} in
+  let (left, right) = (sum, squared) in
+  left + right

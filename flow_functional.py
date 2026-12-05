@@ -102,6 +102,45 @@ class Compiler:
         scalar_type(shape)
         return (expr,)
 
+    def aggregate_leaves(self, expr, leaves):
+        """Flatten a direct pair/record construction without a runtime aggregate."""
+        if expr.op == 'annotate':
+            return self.aggregate_leaves(expr.children[0], leaves)
+        if expr.op == 'pair':
+            return ('pair', self.aggregate_leaves(expr.children[0], leaves),
+                    self.aggregate_leaves(expr.children[1], leaves))
+        if expr.op == 'record':
+            return ('record', {name: self.aggregate_leaves(child, leaves)
+                               for name, child in zip(expr.data, expr.children)})
+        try:
+            scalar_type(expr.type)
+        except DiagramError as error:
+            raise DiagramError('native flow structural binding requires a direct pair or record construction') from error
+        index = len(leaves)
+        leaves.append(expr)
+        return ('leaf', index)
+
+    def aggregate_bindings(self, pattern, shape, registers, bindings):
+        tag = pattern[0]
+        if tag == 'bind':
+            if shape[0] != 'leaf':
+                raise DiagramError('native flow cannot bind an aggregate as a scalar')
+            bindings[pattern[1]] = registers[shape[1]]
+        elif tag == 'wild':
+            return
+        elif tag == 'pair' and shape[0] == 'pair':
+            self.aggregate_bindings(pattern[1], shape[1], registers, bindings)
+            self.aggregate_bindings(pattern[2], shape[2], registers, bindings)
+        elif tag == 'record' and shape[0] == 'record':
+            fields = shape[1]
+            requested = {name for name, _ in pattern[1]}
+            if not requested <= fields.keys() or (not pattern[2] and requested != fields.keys()):
+                raise DiagramError('native flow record binding shape mismatch')
+            for name, subpattern in pattern[1]:
+                self.aggregate_bindings(subpattern, fields[name], registers, bindings)
+        else:
+            raise DiagramError('native flow structural binding shape mismatch')
+
     def match(self, expr, block, env, *, tail):
         subject, *arms = expr.children
         kind = scalar_type(subject.type)
@@ -206,6 +245,27 @@ class Compiler:
             if saved is not None:
                 result[name] = result.pop(saved)
             return block, value, result
+        if op == 'let_pattern':
+            pattern = expr.data
+            leaves = []
+            shape = self.aggregate_leaves(expr.children[0], leaves)
+            block, registers, env = self.arguments(leaves, block, env)
+            bindings = {}
+            self.aggregate_bindings(pattern, shape, registers, bindings)
+            inner = dict(env)
+            saved = {}
+            for name in bindings:
+                if name in inner:
+                    temporary = f'\0saved{self.temporary}'
+                    self.temporary += 1
+                    inner[temporary] = inner[name]
+                    saved[name] = temporary
+            inner.update(bindings)
+            block, value, inner = self.value(expr.children[1], block, inner)
+            result = {key: reg for key, reg in inner.items() if key not in bindings}
+            for name, temporary in saved.items():
+                result[name] = result.pop(temporary)
+            return block, value, result
         if op == 'if':
             block, condition, env = self.value(expr.children[0], block, env)
             names, regs, types = self.capture(block, env)
@@ -258,6 +318,14 @@ class Compiler:
         raise DiagramError(f'flow compilation does not support {op}')
 
     def tail(self, expr, block, env):
+        if expr.op == 'let_pattern':
+            leaves = []
+            shape = self.aggregate_leaves(expr.children[0], leaves)
+            block, registers, env = self.arguments(leaves, block, env)
+            bindings = {}
+            self.aggregate_bindings(expr.data, shape, registers, bindings)
+            self.tail(expr.children[1], block, {**env, **bindings})
+            return
         if expr.op == 'match':
             self.match(expr, block, env, tail=True)
             return

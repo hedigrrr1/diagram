@@ -1,4 +1,4 @@
-# Update Diagram to 3.10.0-alpha34 on macOS
+# Update Diagram to 3.10.0-alpha35 on macOS
 
 The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
@@ -11,7 +11,7 @@ git pull --ff-only origin main
 python3.12 catlang.py --version
 ```
 
-The version command prints `diagram-language 3.10.0-alpha34`. If the checkout has local edits, save or commit them before pulling.
+The version command prints `diagram-language 3.10.0-alpha35`. If the checkout has local edits, save or commit them before pulling.
 
 ## Build and run a standalone program
 
@@ -71,6 +71,15 @@ python3.12 catlang.py flow-native-build examples/text-match.df /tmp/diagram-text
 ```
 
 The three results are `accent`, `empty` and `other`. See [Text matching](ALPHA34_TEXT_MATCH.md) for equality semantics and limits.
+
+Direct pair and record destructuring now compiles to standalone flow without allocating an aggregate:
+
+```sh
+python3.12 catlang.py flow-native-build examples/aggregate-flow.df /tmp/diagram-aggregate
+/tmp/diagram-aggregate 3 4
+```
+
+The result is `{"values":[16]}`. See [aggregate flow](ALPHA35_AGGREGATE_FLOW.md) for supported patterns and the remaining aggregate boundary.
 
 The generated CLI parsing and JSON result statements now also come from Diagram source. The [interface code generation guide](ALPHA27_DIAGRAM_IO_CODEGEN.md) describes the Python reference checks and remaining build-time stages.
 
@@ -135,12 +144,12 @@ python3.12 catlang.py flow-native-build /tmp/diagram-branch.flow.json /tmp/diagr
 
 ## Install from the release ZIP
 
-The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha34.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha35.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-mkdir -p diagram-alpha34-zip
-unzip -q diagram-github-v3.10.0-alpha34.zip -d diagram-alpha34-zip
-cd diagram-alpha34-zip/diagram
+mkdir -p diagram-alpha35-zip
+unzip -q diagram-github-v3.10.0-alpha35.zip -d diagram-alpha35-zip
+cd diagram-alpha35-zip/diagram
 python3.12 catlang.py --version
 ```
