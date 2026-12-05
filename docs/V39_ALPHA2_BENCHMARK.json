@@ -1,0 +1,145 @@
+{
+  "platform": "Darwin-25.2.0-arm64-arm-64bit",
+  "machine": "arm64",
+  "python": "3.12.16",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "iterations": 100,
+  "repeats": 7,
+  "measurement": "hot-call wall time; native setup excluded; direct Python has no graph validation/history",
+  "workloads": [
+    {
+      "workload": "pipeline",
+      "nodes": 8,
+      "args": [
+        2,
+        3,
+        4,
+        true
+      ],
+      "result": [
+        28,
+        true
+      ],
+      "setup_ms": {
+        "graph_to_bytecode": 5.342,
+        "prepare_vm": 0.018,
+        "compile_and_load_native": 595.166
+      },
+      "timings": {
+        "direct_python": {
+          "median_ns_per_call": 62.1,
+          "samples_ns_per_call": [
+            74.2,
+            67.9,
+            65.4,
+            62.1,
+            62.1,
+            61.7,
+            62.1
+          ]
+        },
+        "reference_machine": {
+          "median_ns_per_call": 491039.2,
+          "samples_ns_per_call": [
+            436116.7,
+            441660.4,
+            475959.6,
+            491039.2,
+            587888.3,
+            567783.3,
+            543886.7
+          ]
+        },
+        "prepared_bytecode": {
+          "median_ns_per_call": 8268.8,
+          "samples_ns_per_call": [
+            9940.0,
+            8268.8,
+            7800.8,
+            7317.1,
+            10677.5,
+            8251.7,
+            10027.5
+          ]
+        },
+        "compiled_native": {
+          "median_ns_per_call": 4907.1,
+          "samples_ns_per_call": [
+            7833.8,
+            4244.6,
+            4907.1,
+            10576.2,
+            4411.2,
+            3342.5,
+            9394.2
+          ]
+        }
+      }
+    },
+    {
+      "workload": "alternating",
+      "nodes": 40,
+      "args": [
+        11
+      ],
+      "result": [
+        11
+      ],
+      "setup_ms": {
+        "graph_to_bytecode": 6.728,
+        "prepare_vm": 0.038,
+        "compile_and_load_native": 483.385
+      },
+      "timings": {
+        "direct_python": {
+          "median_ns_per_call": 2388.8,
+          "samples_ns_per_call": [
+            2787.1,
+            2359.6,
+            2449.2,
+            2388.8,
+            2482.1,
+            1254.2,
+            1035.8
+          ]
+        },
+        "reference_machine": {
+          "median_ns_per_call": 2657042.5,
+          "samples_ns_per_call": [
+            6450162.1,
+            5672715.0,
+            3207174.2,
+            2657042.5,
+            2615508.8,
+            2488433.8,
+            2530171.7
+          ]
+        },
+        "prepared_bytecode": {
+          "median_ns_per_call": 24445.0,
+          "samples_ns_per_call": [
+            25114.6,
+            24469.2,
+            24445.0,
+            24433.3,
+            27767.9,
+            24407.1,
+            24397.9
+          ]
+        },
+        "compiled_native": {
+          "median_ns_per_call": 1772.5,
+          "samples_ns_per_call": [
+            1857.9,
+            1772.5,
+            1767.9,
+            1772.9,
+            1767.1,
+            1770.0,
+            1812.5
+          ]
+        }
+      }
+    }
+  ]
+}

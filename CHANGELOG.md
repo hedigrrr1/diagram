@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.9.0-alpha2
+
+- Carry forward the verified finite-core additions from the v1.0 work: staged atomic causal graph undo, stricter local rewrite certificates, Lean model proofs including small-step progress and value preservation for a typed integer fragment, deterministic generated compiler cross-checks, and comparative scalar benchmarks.
+- Use the selected Python interpreter for the systems CLI regression test.
+- Pin the supplied compiled RV64 guest bytes and check them against the host C ledger through the restricted instruction oracle over 80 schedules, without an RV64 compiler.
+- Boot all 23 pinned prebuilt RV64 kernel images under QEMU 11.1.4 and validate their mode-specific transcripts. This does not prove source-to-image identity or hardware refinement.
+- Build and boot all 23 modes from current source with Homebrew Clang/LLD 23.1.7 and QEMU 11.1.4. Repeated source builds have identical hashes on that toolchain; their hashes differ from the supplied prebuilt images. The full suite passes 570 tests with no skips.
+- Add Lean, adversarial and prebuilt QEMU CI checks.
+
 ## 3.9.0-alpha1
 
 - Add a closed paired `.dsk` systems frontend with opaque page, child and endpoint bindings, explicit typestate transitions, and a loan/return acknowledgement protocol. Reject writes during loans, token forgery, use after return and incomplete resource lifetimes.

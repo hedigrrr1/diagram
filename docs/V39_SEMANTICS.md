@@ -143,10 +143,15 @@ through `dv_translate`; it rejects unknown instructions. The sample and an
 unsigned wraparound variant were run with 64 and 16 randomized schedules,
 respectively, including blocked-call resumption and full pool scrubbing.
 
-This is not hardware execution. The oracle does not model interrupt delivery,
-CSR updates, PMP, TLBs, trap assembly or actual processor timing. A dedicated
-QEMU CI command checks the new boot contract, but it has not run in the release
-environment. The complete repository suite is not reported as passing. General
+The instruction oracle is not hardware execution. It does not model interrupt
+delivery, CSR updates, PMP, TLBs, trap assembly or actual processor timing.
+In v3.9.0-alpha2, all 23 supplied prebuilt images and 23 modes built from
+current source, including the compiled mode, booted under QEMU 11.1.4 and
+passed their mode-specific serial contracts. Repeated source builds on the
+same toolchain were byte-identical, but differed from the supplied binaries.
+This is emulator evidence, not a hardware refinement theorem. The complete
+repository suite ran 570 tests locally with the RV64 toolchain: all passed.
+General
 session types, arbitrary resource transfer, compiler-generated interference
 certificates, general functional/effectful lowering, mechanized refinement,
 shared-page ownership transfer and multicore operation remain open.

@@ -1,5 +1,12 @@
 # RV64 kernel prototype
 
+As of v3.9.0-alpha2, all 23 supplied prebuilt images and all 23 modes built
+from current source passed their mode-specific boot transcript checks under
+QEMU 11.1.4. The pinned archive, per-image hashes, source-build hashes and
+commands are in [the local verification record](ALPHA2_VERIFICATION.md).
+Repeated builds on one toolchain were byte-identical. The source-built hashes
+differed from the prebuilt hashes; physical hardware refinement is open.
+
 `microkernel/` is a freestanding RV64 experiment for the QEMU `virt` machine.
 It is a separate target, not a replacement for the Python interpreter or the
 system VM. The image contains two statically provisioned U-mode guests,
@@ -60,10 +67,9 @@ peak pages 2
 DIAGRAM PASS
 ```
 
-This is the expected transcript, **not a captured boot log for this release**.
-The build and host-core tests ran successfully; QEMU was not installed in the
-build environment. The GitHub workflow explicitly runs the images so a missing
-or failing emulator does not silently count as a successful boot.
+This example is an expected transcript. The v3.9.0-alpha2 source and prebuilt
+QEMU checks are recorded separately. The GitHub workflow runs both, so a
+missing or failing emulator does not silently count as a successful boot.
 
 ## Guest interface
 
@@ -142,7 +148,8 @@ handler saves all integer registers and resumes a timer-interrupted guest at
 its saved PC (as opposed to advancing past an ecall). The boot contract
 requires positive in-loop preemption counters for *both* guests, both exit
 results equal to 42, and no live objects or pages. These are acceptance
-criteria, not observed timing or boot results. The other images remain
+criteria observed for the supplied prebuilt `preempt` image under QEMU 11.1.4;
+they are not real-time measurements. The other images remain
 cooperative. There is no guarantee of real-time latency or recovery from a
 runaway task exceeding the global trap budget.
 
@@ -206,7 +213,7 @@ boundary between the C core, VM model and hardware-facing code, and
 
 ## Limitations
 
-The image is a single-hart machine-mode kernel prototype. Timer preemption is implemented only in two dedicated, not-yet-boot-tested images. Restricted Sv39 modes support fixed virtual layouts and one optional data mapping per guest. There is no dynamic process creation, general executable loader, general virtual memory allocator, filesystem, devices beyond the timer, UART and QEMU test
+The base image is a single-hart machine-mode kernel prototype. Timer preemption is implemented in two dedicated base modes tested in QEMU from both source builds and supplied prebuilt binaries. Restricted Sv39 modes support fixed virtual layouts and one optional data mapping per guest. The base image has no dynamic process creation, general executable loader, general virtual memory allocator, filesystem, devices beyond the timer, UART and QEMU test
 finisher, networking, or real hardware port. The page pool is deliberately
 small and fixed. PMP does not establish timing or side-channel isolation. No compiler,
 trap or hardware refinement theorem has been mechanized. The source and
@@ -229,7 +236,8 @@ The separate `microkernel/preempt/` experiment uses the dynamic process and
 capability transitions, a read-only readiness scan and machine timer
 interrupts. The earlier static, dynamic and cooperative images are unchanged.
 See [V35_SEMANTICS.md](V35_SEMANTICS.md) for scope, fairness assumptions and
-boot instructions. The hardware boot contract is not yet verified.
+boot instructions. Both the source-built and supplied prebuilt images passed
+their QEMU boot contracts in v3.9.0-alpha2.
 
 ## Typed sessions and shared cells (v3.6)
 
@@ -237,8 +245,7 @@ boot instructions. The hardware boot contract is not yet verified.
 Word/Bool request/reply protocol and shared kernel-private words with read
 loans or exclusive writer access. See [V36_SEMANTICS.md](V36_SEMANTICS.md)
 for syscall numbers, transition invariants, the independence criterion and
-boot commands. The earlier nineteen images are retained. Actual QEMU boot
-remains unverified.
+boot commands. The earlier nineteen images are retained. The supplied prebuilt image passed its QEMU boot contract in v3.9.0-alpha2.
 
 
 ## Compiled resource programs (v3.9)

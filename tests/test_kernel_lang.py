@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -57,7 +58,7 @@ class KernelLanguage(unittest.TestCase):
         headers='\n'.join((ROOT/'microkernel'/x).read_text() for x in ('dynamic/vm.h','ipc/ipc.h','session/session.h'))
         self.assertEqual({key:int(re.search(rf'^#define {macro} (\d+)u$',headers,re.M)[1]) for key,macro in names.items()},ABI)
     def test_cli(self):
-        r=subprocess.run([shutil.which('python3') or 'python','catlang.py','kernel-check','examples/shared-loan.dsk'],cwd=ROOT,capture_output=True,text=True,timeout=10)
+        r=subprocess.run([sys.executable,'catlang.py','kernel-check','examples/shared-loan.dsk'],cwd=ROOT,capture_output=True,text=True,timeout=10)
         self.assertEqual(r.returncode,0,r.stderr);self.assertIn('PageFrozen',r.stdout)
 
 class CompiledGuest(unittest.TestCase):

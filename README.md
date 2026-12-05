@@ -2,6 +2,16 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
+Version 3.9.0-alpha2 carries forward the v1 finite-core improvements: atomic
+causal graph undo, stricter local rewrite certificate checking, Lean model
+proofs, generated scalar compiler cross-checks, a measured direct Python
+comparison, and an 80-schedule software-oracle run of the supplied RV64 guest
+bytes. It also makes the systems CLI test use the selected Python
+interpreter. All 23 pinned RV64 images and 23 images built from current source
+booted in QEMU 11.1.4 and passed their mode-specific transcript checks. Repeat
+source builds were byte-identical on one toolchain; source-built hashes differ
+from the pinned images. No physical hardware refinement has been established.
+
 The implementation includes a Python reference interpreter, a portable scalar bytecode VM and a restricted C backend. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), a data-only structured task format (`.json`), and a restricted paired systems frontend (`.dsk`).
 
 ## Getting started
@@ -249,12 +259,15 @@ python3 microkernel/build.py run
 python3 microkernel/build.py run --mode preempt
 python3 microkernel/build.py run --mode page-roundtrip
 python3 microkernel/build.py run --mode sv39-roundtrip
+python3.12 scripts/verify_rv64_images.py --mode all
+RISCV_CLANG=/opt/homebrew/opt/llvm/bin/clang RISCV_LLD=/opt/homebrew/opt/lld/bin/ld.lld python3.12 scripts/verify_rv64_source.py --mode all
 ```
 
 The build requires RISC-V-capable Clang and LLD; running requires QEMU. See the
 [kernel guide](docs/MICROKERNEL.md) for setup, including Homebrew on macOS. This
-release cross-builds fifteen image variants and validates their ELF layouts;
-QEMU boot and hardware isolation have not been verified in the release environment.
+release cross-builds fifteen base image variants and validates their ELF
+layouts. All 23 source modes, including dynamic and session variants, passed
+QEMU 11.1.4 boot checks on macOS; physical hardware isolation remains open.
 
 ### Dynamic process experiment
 
@@ -271,8 +284,8 @@ python3 microkernel/dynamic/build.py check
 python3 microkernel/dynamic/build.py run
 ```
 
-The build and host tests pass; actual QEMU execution is not yet verified in
-the release environment. See [dynamic process semantics](docs/V33_SEMANTICS.md).
+The build, host tests and source-built QEMU boot pass. See
+[dynamic process semantics](docs/V33_SEMANTICS.md).
 
 ### Dynamic capability IPC experiment
 
@@ -293,7 +306,7 @@ python3 microkernel/ipc/build.py run
 
 See [dynamic IPC semantics](docs/V34_SEMANTICS.md) for the syscall contract,
 joint invariant and written proof. The C core and cross-build are tested;
-QEMU execution remains unverified. This is a cooperative, single-hart
+The supplied prebuilt IPC image passed its QEMU transcript check. This is a cooperative, single-hart
 experiment with a single message kind, not a general session-typed runtime.
 
 ### Preemptive dynamic IPC and quiescence
@@ -315,7 +328,7 @@ python3 microkernel/preempt/build.py run
 The two boot contracts check preemption in syscall-free guest loops during
 an IPC round trip, and detection/cleanup of a closed system with no runnable
 process. Boot uses QEMU virtual instruction-count time. The host scheduler
-tests and cross-builds pass; actual QEMU boot remains unverified. See
+tests and cross-builds pass; both supplied prebuilt images passed QEMU boot checks. See
 [preemptive scheduling semantics](docs/V35_SEMANTICS.md).
 
 ### Typed session and shared-cell experiment
@@ -345,7 +358,7 @@ The programmable guest uses constants generated from the JSON plan and a
 hand-written assembly implementation. The fixed experiment is still built
 without `--programmable`. See [finite protocol semantics](docs/V37_SEMANTICS.md)
 and [shared-cell semantics](docs/V36_SEMANTICS.md). Host tests and cross-builds
-pass; QEMU boot has not been verified locally. This is a finite runtime
+pass; the supplied prebuilt session and protocol images passed QEMU boot checks. This is a finite runtime
 protocol system, not general static session typing or direct shared-page
 mapping.
 
@@ -369,8 +382,8 @@ The guest distributes read-loan tokens over a typed session, attempts a store
 through a read loan and a load through an address retained after revocation.
 A finite checker also classifies independent aligned shared-word accesses and
 mixed word/session/cell actions. See [the invariant and interference
-conditions](docs/V38_SEMANTICS.md). Host checks and cross-builds pass; QEMU boot
-is not verified locally. Shared pages are bounded, non-executable and
+conditions](docs/V38_SEMANTICS.md). Host checks and cross-builds pass; the
+supplied prebuilt shared image passed its QEMU boot check. Shared pages are bounded, non-executable and
 single-hart; the raw addresses are not temporally safe capabilities.
 
 ### Compiled systems programs
@@ -464,11 +477,14 @@ requires QEMU. See [the language/ABI contract](docs/V39_SEMANTICS.md).
 - [Finite programmable protocols and scheduling](docs/V37_SEMANTICS.md)
 - [Shared Sv39 page mappings and interference](docs/V38_SEMANTICS.md)
 - [Compiled systems fragment and ABI](docs/V39_SEMANTICS.md)
+- [Finite core specification](docs/CORE_SPEC_1_0.md)
+- [v3.9 alpha2 verification](docs/ALPHA2_VERIFICATION.md)
+- [macOS update](docs/MACOS_UPDATE.md)
 - [Development roadmap](docs/ROADMAP_STATUS.md)
 - [Changelog](CHANGELOG.md)
 
 ## Status
 
-Version 3.9.0-alpha1 adds a restricted systems frontend compiling paired resource-aware programs to RV64 guests. It checks ownership transitions and the fixed loan/return protocol; it does not compile arbitrary .cat or .df programs to kernel calls. The v3.8 shared-page model retains its generation-bound loans and state-dependent interference checks. The original shared cells remain kernel-mediated; shared-page mappings are a separate compile-time mode. The new and earlier images have not been boot-tested in this environment. General virtual allocation, unrestricted executable loading, selective ASID invalidation, general IPC protocols, process priorities, multicore execution and hardware refinement remain open. The separate Python system VM uses static boot processes, exclusive handles, a capability-addressed virtual file store and atomic simulated syscalls. Process creation, path-based persistent filesystems, hardware isolation, real device access and kernel refinement are not implemented in that VM. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O in the reference-language interpreters are simulated; the separate systems fragment targets the experimental kernel ABI. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. The scalar C backend remains pure; the separate .dsk backend emits a restricted effectful RV64 fragment. General native functional execution, arbitrary foreign imports and general kernel integration are not implemented. Distributed execution is restricted to trusted loopback RPC for pure scalar services; the capability escrow is a separate simulator. There is no multi-host deployment, authenticated transport, distributed consensus or real remote capability authority.
+Version 3.9.0-alpha2 includes a restricted systems frontend compiling paired resource-aware programs to RV64 guests. It checks ownership transitions and the fixed loan/return protocol; it does not compile arbitrary .cat or .df programs to kernel calls. The v3.8 shared-page model retains its generation-bound loans and state-dependent interference checks. The original shared cells remain kernel-mediated; shared-page mappings are a separate compile-time mode. All 23 supplied prebuilt images and all 23 source-built modes passed QEMU 11.1.4 transcript checks; physical hardware refinement remains open. General virtual allocation, unrestricted executable loading, selective ASID invalidation, general IPC protocols, process priorities, multicore execution and hardware refinement remain open. The separate Python system VM uses static boot processes, exclusive handles, a capability-addressed virtual file store and atomic simulated syscalls. Process creation, path-based persistent filesystems, hardware isolation, real device access and kernel refinement are not implemented in that VM. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O in the reference-language interpreters are simulated; the separate systems fragment targets the experimental kernel ABI. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented. Selected finite model laws have been mechanized in Lean; no verified refinement connects them to the Python or RV64 implementations. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. The scalar C backend remains pure; the separate .dsk backend emits a restricted effectful RV64 fragment. General native functional execution, arbitrary foreign imports and general kernel integration are not implemented. Distributed execution is restricted to trusted loopback RPC for pure scalar services; the capability escrow is a separate simulator. There is no multi-host deployment, authenticated transport, distributed consensus or real remote capability authority.
 
 The module system currently supports local dependencies rather than a package registry. Functional modules export one value and cannot expose nominal algebraic types. The editor integration is limited to syntax highlighting and basic language-server features.

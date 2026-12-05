@@ -1,0 +1,101 @@
+{
+  "toolchain": {
+    "clang": "Homebrew clang version 23.1.7",
+    "lld": "Homebrew LLD 23.1.7 (compatible with GNU linkers)",
+    "qemu": "QEMU emulator version 11.1.4"
+  },
+  "verified_modes": {
+    "code-write": {
+      "sha256": "1fb67d352b56d76d218f43dc170a6bdf12e4db6e02550401daf9b5f0452643d9",
+      "transcript_lines": 10
+    },
+    "compiled": {
+      "sha256": "c97ff31e9b8be054867fe1bbfc00520fa80d94e8f263e5f306b41def2f591305",
+      "transcript_lines": 11
+    },
+    "dynamic": {
+      "sha256": "1ada753bbc5c655d350ee96732bb777cc3e4fa319fd7c26accc0ec1aa29d0657",
+      "transcript_lines": 6
+    },
+    "ipc": {
+      "sha256": "120da9ad8fcfceb53c9dddf6b75dd1371d843cc193747f4a9b7c9635863fa074",
+      "transcript_lines": 8
+    },
+    "ipc-preempt": {
+      "sha256": "f4010db9f961f997d6facbdc3bc8f522fda9dc56457d0538ad4fdfa48ef4e425",
+      "transcript_lines": 12
+    },
+    "ipc-quiescent": {
+      "sha256": "e3a1ea5e8bff64cdaaeb8838a149f97165de2d9e33f1979b55d1ac21c0381d82",
+      "transcript_lines": 4
+    },
+    "kernel-read": {
+      "sha256": "87442148306af0fd107a2249dc318e5ae27e7eed59682a4d73099dccfac1f7c3",
+      "transcript_lines": 10
+    },
+    "normal": {
+      "sha256": "195250f4a8c7aeccbc27dcda2238c92885050f3195f1b6392da1b36c5d5226a4",
+      "transcript_lines": 9
+    },
+    "page-peer-read": {
+      "sha256": "15cbd05c809412583d7efc965600edaa5ed605e50da11f0c36d630c535040ac8",
+      "transcript_lines": 11
+    },
+    "page-roundtrip": {
+      "sha256": "c8d17b2244a14f0ba049b88b4d0ad3389ea5ef285a6fbbab340f3f6ce663b795",
+      "transcript_lines": 11
+    },
+    "page-stale": {
+      "sha256": "946ade9b57cb8edf68e42768eb8c0e31e0fde9f003dc9c3359367ae0389f6a40",
+      "transcript_lines": 10
+    },
+    "peer-read": {
+      "sha256": "81b9427f958130e835e7325110442fc70fdbfe06494bf100219a9c33eecf2892",
+      "transcript_lines": 10
+    },
+    "preempt": {
+      "sha256": "969dffecefb6fcb940b594be4f3b6c98e9a534aa6f8e3a5529ccb9ae44b5c4f8",
+      "transcript_lines": 13
+    },
+    "protocol": {
+      "sha256": "1a153ad81d3e802ca57d08ad1bf790083913ffef0f4a5c1b5698b7f3ae9e2861",
+      "transcript_lines": 9
+    },
+    "session": {
+      "sha256": "9fa9946416b0eb8de2f40e61722100e4498df940444290abfba3d9c10f306ae7",
+      "transcript_lines": 9
+    },
+    "shared": {
+      "sha256": "68633c6bdc60c2c371d9faa3e5b28c03a63cfc47c5aa737f8749a5e67e7bc5a2",
+      "transcript_lines": 11
+    },
+    "stack-execute": {
+      "sha256": "8bcd593af2cfaa365a5d9e843a0da35e51e009e84decfcf99132fc4a955df5a8",
+      "transcript_lines": 10
+    },
+    "sv39-code-write": {
+      "sha256": "5d4d2a0bd55935db44bf34a003438cbc52a26891dceea777f21833b3e8a4b8bb",
+      "transcript_lines": 11
+    },
+    "sv39-peer-read": {
+      "sha256": "49161a07f45a6c4a1f08429390af5a7ef424c55f1123c754f2e4cc8b37c3cb51",
+      "transcript_lines": 12
+    },
+    "sv39-preempt": {
+      "sha256": "20e0e4c1f7e2f21419b84943727be831b2766764d998e03c6e39ceda6ce55037",
+      "transcript_lines": 14
+    },
+    "sv39-roundtrip": {
+      "sha256": "0b6f461429650ce4de381b9d38a549434f1b0aebbcbaa5b807e5101ed33c2710",
+      "transcript_lines": 12
+    },
+    "sv39-stack-execute": {
+      "sha256": "253c475354245f215ec595455ffdd5b9e48e98002f46c201de1cef1dc52e9685",
+      "transcript_lines": 11
+    },
+    "sv39-stale": {
+      "sha256": "79c51937d2741c90824b6cbb6b0cece3ec07aba74054e051e15bfe1dbd23c3e1",
+      "transcript_lines": 11
+    }
+  }
+}

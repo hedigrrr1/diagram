@@ -1,0 +1,33 @@
+name: Foundations
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lean-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+      - name: Check finite core proofs
+        run: lean proofs/Core.lean
+      - name: Reject incomplete proof placeholders
+        run: python3 -c "from pathlib import Path; p=Path('proofs/Core.lean').read_text(); assert not any(w in p for w in ('sorry', 'admit', 'axiom '))"
+
+  adversarial:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3.12 catlang.py project-verify
+      - run: python3.12 -m unittest tests.test_foundations -v
+      - run: python3.12 -m unittest tests.test_audit tests.test_compiler_fuzz -v
+      - run: python3.12 benchmarks/native_bench.py --iterations 10 --repeats 2

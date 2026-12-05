@@ -8,6 +8,17 @@ permissions:
   contents: read
 
 jobs:
+  prebuilt-boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y qemu-system-misc
+      - run: python scripts/verify_rv64_images.py --mode all
+
   qemu:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -17,6 +28,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y clang lld qemu-system-misc
+      - run: python scripts/verify_rv64_source.py --mode all
+        env:
+          RISCV_CLANG: /usr/bin/clang
+          RISCV_LLD: /usr/bin/ld.lld
       - run: python microkernel/build.py test
         env:
           RISCV_CLANG: /usr/bin/clang

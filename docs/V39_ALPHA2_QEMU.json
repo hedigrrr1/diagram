@@ -1,0 +1,98 @@
+{
+  "qemu": "QEMU emulator version 11.1.4",
+  "archive_sha256": "dba28d553d605f8ac5c90695de75e317627b32d44f8c0c364360ca024f34ce28",
+  "verified_modes": {
+    "code-write": {
+      "sha256": "8a187f74ea1ab71bf6737efdb7eb5d25801b18bf86e2b66874213e35a889fb2d",
+      "transcript_lines": 10
+    },
+    "compiled": {
+      "sha256": "9927a488e5a7f21c8fdbfe807f24b40a7d3fffc678e84b427b5b92da442c1506",
+      "transcript_lines": 11
+    },
+    "dynamic": {
+      "sha256": "287684d9982f36d19eef94a6aaf1fb31e92a08235327599ea099333f8e417a61",
+      "transcript_lines": 6
+    },
+    "ipc": {
+      "sha256": "60d58a6a29e9b731f9dc7a101c28786cf8b8be49c7ccff09da6b9f20045e0677",
+      "transcript_lines": 8
+    },
+    "ipc-preempt": {
+      "sha256": "7ea62769d81efb1beafa61f63adcc56a8175a01bdf446044b44f8ebe20220e5f",
+      "transcript_lines": 12
+    },
+    "ipc-quiescent": {
+      "sha256": "6b97bce55e70309cb9acef3d52458e95b35d821d8dbfbbdb9880bdbcba73872b",
+      "transcript_lines": 4
+    },
+    "kernel-read": {
+      "sha256": "9223eabc48377e626da6450cbe43c9f8f966758b418d99eddc0eee7d8ed217a7",
+      "transcript_lines": 10
+    },
+    "normal": {
+      "sha256": "0582e84af32b2a6c27a7836e44ce2d19798dc637e6c0f1311dc4ddc8726f69cb",
+      "transcript_lines": 9
+    },
+    "page-peer-read": {
+      "sha256": "d2501aece65086280e870bebe990b63190832cccbb4ae06bf781253de39c10dc",
+      "transcript_lines": 11
+    },
+    "page-roundtrip": {
+      "sha256": "4cd32399fd41881e3d73103240b575449a9f64e6e3eb5c0d07ed3ccdd513864d",
+      "transcript_lines": 11
+    },
+    "page-stale": {
+      "sha256": "d113fb201d68c74d3ea8ef4293c51f2e0ce2c2e2a149f70c0d04b0814157e67f",
+      "transcript_lines": 10
+    },
+    "peer-read": {
+      "sha256": "92b6d94ada015f57fb0e7dee88d4f9aebbb05a7ba79a2a9a8f642a4b6e267711",
+      "transcript_lines": 10
+    },
+    "preempt": {
+      "sha256": "9dd4ec94d82ba52afd3da91b50439d1fc345fb0ba0bc83628ed310e536017791",
+      "transcript_lines": 13
+    },
+    "protocol": {
+      "sha256": "f2aadb53cfb2682e7b37726bfecd56f4637f1325f52b8c6645ac6f87bd6143b3",
+      "transcript_lines": 9
+    },
+    "session": {
+      "sha256": "238c81d3757e803a974598beab4907b6b49960b13b6c3b75952a9621912ab21c",
+      "transcript_lines": 9
+    },
+    "shared": {
+      "sha256": "85ed13539323a2e313ad8b9e0ba1cf44bd155b3c0573fef67421c1c713bf8c49",
+      "transcript_lines": 11
+    },
+    "stack-execute": {
+      "sha256": "489445ad0ae57095303aaea2fc9667b395d175bd0f023d727f1315a1fde46673",
+      "transcript_lines": 10
+    },
+    "sv39-code-write": {
+      "sha256": "b8ac5d6088e79c9a8a34618cf2667884bbd29c3e7fde74bb2fdc619261c4d068",
+      "transcript_lines": 11
+    },
+    "sv39-peer-read": {
+      "sha256": "b8c95e541050c3b852beb8750e165adb0aa22bf1de9414820243bbe6b47d46cd",
+      "transcript_lines": 12
+    },
+    "sv39-preempt": {
+      "sha256": "76588a06ce1f628a58f71d452bd10c5d21d2df4ea8e9698b37f16ad8d4472c16",
+      "transcript_lines": 14
+    },
+    "sv39-roundtrip": {
+      "sha256": "d109168a10edb97d467754df6bd769922f3cf1864d5841108dc7e1a6b51781bd",
+      "transcript_lines": 12
+    },
+    "sv39-stack-execute": {
+      "sha256": "c47d70974b4db615bb1b248a20f1eae19b26572fe97f3988796e06ad1093effa",
+      "transcript_lines": 11
+    },
+    "sv39-stale": {
+      "sha256": "f3792cf210833e08dcbd2a95177ea26a6602b7b1f0925ada67c3d7f8eafb064e",
+      "transcript_lines": 11
+    }
+  }
+}

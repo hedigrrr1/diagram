@@ -669,20 +669,23 @@ class Machine:
             raise DiagramError(f'node {i} has executed dependents {sorted(blocked)}; use cascade')
         targets = blocked | {i}
         undone = []
+        world = self.world
+        live = dict(self.live)
+        history = dict(self.history)
         for j in reversed(list(self.history)):
             if j not in targets: continue
             n = self.nodes[j]
-            step = self.history[j]
+            step = history[j]
             writes = step.effect.writes
-            if self.world.project(writes) != step.after.project(writes):
+            if world.project(writes) != step.after.project(writes):
                 raise DiagramError('stale state in undo')
-            world = self.world.replace(writes, step.before.project(writes))
-            live = dict(self.live)
+            world = world.replace(writes, step.before.project(writes))
             for p in n.outputs: del live[p.wire]
             live.update(zip(n.inputs, step.inputs))
             self._check_resources(live, world)
-            self.world = world
-            self.live = live
-            del self.history[j]
+            del history[j]
             undone.append(j)
+        self.world = world
+        self.live = live
+        self.history = history
         return undone
