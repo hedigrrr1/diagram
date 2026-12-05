@@ -13,11 +13,18 @@ def scalar_type(typ):
     raise DiagramError('flow compilation requires monomorphic scalar types')
 
 
-def function_signature(expr):
-    typ = expr.type
-    if not isinstance(typ, Ty) or typ.name != '->' or len(typ.args) != 2:
-        raise DiagramError('flow compilation requires unary functions')
-    return scalar_type(typ.args[0]), scalar_type(typ.args[1])
+def function_parts(expr):
+    params, names = [], []
+    while expr.op == 'lam':
+        typ = expr.type
+        if not isinstance(typ, Ty) or typ.name != '->' or len(typ.args) != 2:
+            raise DiagramError('flow compilation requires checked functions')
+        params.append(scalar_type(typ.args[0]))
+        names.append(expr.data[0])
+        expr = expr.children[0]
+    if not params:
+        raise DiagramError('flow compilation requires a scalar function')
+    return tuple(params), scalar_type(expr.type), expr, tuple(names)
 
 
 class Compiler:
@@ -25,11 +32,11 @@ class Compiler:
         names = [entry, *(name for name in definitions if name != entry)]
         self.targets = {name: index for index, name in enumerate(names)}
         self.blocks = []
+        self.parts = {name: function_parts(definitions[name]) for name in names}
         for name in names:
-            param, result = function_signature(definitions[name])
-            self.new_block([param], result)
-        self.results = [function_signature(definitions[entry])[1]]
-        self.definitions = definitions
+            params, result, _, _ = self.parts[name]
+            self.new_block(params, result)
+        self.results = [self.parts[entry][1]]
         self.names = names
         self.imports = imports
         self.temporary = 0
@@ -63,6 +70,17 @@ class Compiler:
             raise DiagramError('flow compilation requires direct scalar calls')
         return expr.data, tuple(reversed(arguments))
 
+    def arguments(self, expressions, block, env):
+        saved = []
+        for expression in expressions:
+            block, register, env = self.value(expression, block, env)
+            temporary = f'\0flow{self.temporary}'
+            self.temporary += 1
+            env = {**env, temporary: register}
+            saved.append(temporary)
+        registers = [env[name] for name in saved]
+        return block, registers, {name: value for name, value in env.items() if name not in saved}
+
     def value(self, expr, block, env):
         op = expr.op
         if op == 'lit':
@@ -95,9 +113,9 @@ class Compiler:
             block, condition, env = self.value(expr.children[0], block, env)
             names, regs, types = self.capture(block, env)
             result_type = scalar_type(expr.type)
-            then_block = self.new_block(types, self.results[0])
-            else_block = self.new_block(types, self.results[0])
-            join_block = self.new_block([*types, result_type], self.results[0])
+            then_block = self.new_block(types, self.current_result)
+            else_block = self.new_block(types, self.current_result)
+            join_block = self.new_block([*types, result_type], self.current_result)
             self.blocks[block]['end'] = ['branch', condition, then_block, regs, else_block, regs]
             for target, arm in ((then_block, expr.children[1]), (else_block, expr.children[2])):
                 arm_env = dict(zip(names, range(len(names))))
@@ -122,26 +140,18 @@ class Compiler:
                         raise DiagramError('flow graph call requires one result')
                     return block, outputs[0], env
             if name in self.targets:
-                if len(args) != 1:
-                    raise DiagramError('flow functions take one scalar argument')
-                block, arg, env = self.value(args[0], block, env)
-                reg = self.emit(block, 'call', self.targets[name], [arg], result=scalar_type(expr.type))
+                if len(args) != len(self.parts[name][0]):
+                    raise DiagramError(f'flow call to {name} has wrong arity')
+                block, regs, env = self.arguments(args, block, env)
+                reg = self.emit(block, 'call', self.targets[name], regs, result=scalar_type(expr.type))
                 return block, reg, env
             primitive = name.removeprefix('#operator:')
             if primitive not in {'add', 'sub', 'mul', 'neg', 'not', 'eq_int',
                                  'lt_int', 'le_int', 'gt_int', 'ge_int',
                                  'div_int', 'mod_int', 'upper'}:
                 raise DiagramError(f'flow compilation does not support call {name}')
-            operands = []
-            for arg_expr in args:
-                block, reg, env = self.value(arg_expr, block, env)
-                temporary = f'\0flow{self.temporary}'
-                self.temporary += 1
-                env = {**env, temporary: reg}
-                operands.append(temporary)
-            regs = [env[name] for name in operands]
+            block, regs, env = self.arguments(args, block, env)
             reg = self.emit(block, primitive, *regs, result=scalar_type(expr.type))
-            env = {name: value for name, value in env.items() if name not in operands}
             return block, reg, env
         raise DiagramError(f'flow compilation does not support {op}')
 
@@ -149,8 +159,8 @@ class Compiler:
         if expr.op == 'if':
             block, condition, env = self.value(expr.children[0], block, env)
             names, regs, types = self.capture(block, env)
-            then_block = self.new_block(types, self.results[0])
-            else_block = self.new_block(types, self.results[0])
+            then_block = self.new_block(types, self.current_result)
+            else_block = self.new_block(types, self.current_result)
             self.blocks[block]['end'] = ['branch', condition, then_block, regs, else_block, regs]
             for target, arm in ((then_block, expr.children[1]), (else_block, expr.children[2])):
                 self.tail(arm, target, dict(zip(names, range(len(names)))))
@@ -162,9 +172,9 @@ class Compiler:
             return
         if expr.op == 'app':
             name, args = self.op_call(expr)
-            if name in self.targets and len(args) == 1:
-                block, value, env = self.value(args[0], block, env)
-                self.blocks[block]['end'] = ['jump', self.targets[name], [value]]
+            if name in self.targets and len(args) == len(self.parts[name][0]):
+                block, regs, env = self.arguments(args, block, env)
+                self.blocks[block]['end'] = ['jump', self.targets[name], regs]
                 return
         block, value, _ = self.value(expr, block, env)
         self.blocks[block]['end'] = ['return', [value]]
@@ -172,8 +182,8 @@ class Compiler:
     def compile(self):
         for name in self.names:
             target = self.targets[name]
-            fn = self.definitions[name]
-            self.tail(fn.children[0], target, {fn.data[0]: 0})
+            _, self.current_result, body, params = self.parts[name]
+            self.tail(body, target, {param: index for index, param in enumerate(params)})
         blocks = []
         for block in self.blocks:
             blocks.append({key: block[key] for key in ('params', 'results', 'ops', 'end')})

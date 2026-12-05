@@ -16,8 +16,11 @@ class FunctionalFlow(unittest.TestCase):
         program = compile_unit(unit)
         self.assertEqual(Program.loads(program.dumps()).to_data(), program.to_data())
         for value in inputs:
-            reference = evaluate(with_arguments(unit, [value]))
-            self.assertEqual(program.run([value]), (reference,))
+            args = list(value) if isinstance(value, tuple) else [value]
+            applied = with_arguments(unit, args)
+            reference = evaluate(applied)
+            self.assertEqual(evaluate(applied, engine='vm'), reference)
+            self.assertEqual(program.run(args), (reference,))
         return program
 
     def test_branch_on_runtime_input_and_local_join(self):
@@ -35,6 +38,40 @@ class FunctionalFlow(unittest.TestCase):
         self.assertEqual(countdown.run([5000]), (0,))
         with self.assertRaisesRegex(DiagramError, 'fuel exhausted'):
             countdown.run([1], fuel=2)
+
+    def test_multiple_parameters_and_branching_arguments(self):
+        program = self.compare(
+            'fun x y z -> x + (if y < 0 then -y else y) + z',
+            ((x, y, z) for x in (-4, 0, 8) for y in (-7, 3) for z in (-2, 5)))
+        self.assertEqual(program.params, ('Int', 'Int', 'Int'))
+        with self.assertRaisesRegex(DiagramError, 'arguments do not match'):
+            program.run([1, 2])
+        self.compare(
+            'let rec combine x y = x + y in '
+            'fun x y -> combine(x, if y < 0 then -y else y)',
+            ((x, y) for x in (-4, 0, 8) for y in (-7, 3)))
+
+    def test_multiple_argument_calls_and_tail_recursion(self):
+        source = ('let rec sum n acc = if n <= 0 then acc '
+                  'else sum(n - 1, acc + n) in sum')
+        program = self.compare(source, ((n, acc) for n in range(-2, 15) for acc in (-3, 0, 7)))
+        self.assertEqual(program.run([5000, 2]), (12502502,))
+        with self.assertRaisesRegex(DiagramError, 'fuel exhausted'):
+            program.run([100, 0], fuel=5)
+        self.compare(
+            'let rec weighted n step = if n <= 0 then 0 '
+            'else n * step + weighted(n - 1, step) in weighted',
+            ((n, step) for n in range(-1, 10) for step in (-2, 0, 3)))
+        self.compare(
+            'let rec even n acc = if n == 0 then acc else odd(n - 1, acc) '
+            'and odd n acc = if n == 0 then acc + 1 else even(n - 1, acc) in even',
+            ((n, acc) for n in range(15) for acc in (-2, 4)))
+
+    def test_helper_with_different_result_type(self):
+        self.compare(
+            'let rec positive n = if n < 0 then false else true in '
+            'fun n -> if positive(n) then n else -n',
+            range(-10, 11))
 
     def test_graph_call_inside_branch(self):
         path = ROOT / 'examples' / 'demo.cat'

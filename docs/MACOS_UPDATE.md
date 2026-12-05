@@ -1,56 +1,37 @@
-# Update Diagram to 3.10.0-alpha10 on macOS
+# Update Diagram to 3.10.0-alpha11 on macOS
 
-Save `diagram-github-v3.10.0-alpha10.zip` in `~/Downloads`. It contains one `diagram/` directory with the source tree and GitHub workflows for `mrb-eel/diagram`. The commands below use Python 3.12.
+The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
-## Update an existing Git checkout
-
-From Terminal, check the current branch, local edits and remote. Save any local work you want to keep before applying the update. Then extract to a temporary directory and preview changes by file content.
+## Update the Git checkout
 
 ```sh
 cd ~/Downloads/diagram
 git status --short --branch
-git remote -v
-stage=$(mktemp -d)
-unzip -q ~/Downloads/diagram-github-v3.10.0-alpha10.zip -d "$stage"
-rsync -acni --exclude=.git/ "$stage/diagram/" ./
+git pull --ff-only origin main
+python3.12 catlang.py --version
 ```
 
-In the same Terminal window, apply the reviewed files. This updates the checkout in place, preserves Git history and keeps files that exist only in your checkout.
+The version command prints `diagram-language 3.10.0-alpha11`. If the checkout has local edits, save or commit them before pulling.
+
+## Run the multi-argument flow example
 
 ```sh
-rsync -aci --exclude=.git/ "$stage/diagram/" ./
-git status --short
-git diff --stat
+cd ~/Downloads/diagram
+python3.12 catlang.py flow-build examples/flow-multi.df > /tmp/diagram-flow-multi.json
+python3.12 catlang.py flow-check /tmp/diagram-flow-multi.json
+python3.12 catlang.py flow-run /tmp/diagram-flow-multi.json --args '[10, 5]'
 ```
 
-## Install from the ZIP into a fresh folder
+The run returns `{"values":[60]}`. The compiler's supported fragment and current limits are in `docs/ALPHA11_FLOW.md` and `docs/ROADMAP_STATUS.md`.
 
-If `~/Downloads/diagram` is an earlier unpacked release, rename it in Finder to keep a backup. With the destination free, extract the ZIP.
+## Install from the release ZIP
+
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha11.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-unzip -q diagram-github-v3.10.0-alpha10.zip
-cd ~/Downloads/diagram
-```
-
-## Run the updated language
-
-```sh
-cd ~/Downloads/diagram
+mkdir -p diagram-alpha11-zip
+unzip -q diagram-github-v3.10.0-alpha11.zip -d diagram-alpha11-zip
+cd diagram-alpha11-zip/diagram
 python3.12 catlang.py --version
-python3.12 catlang.py project-verify
-python3.12 catlang.py flow-build examples/flow.df > /tmp/diagram-flow.json
-python3.12 catlang.py flow-check /tmp/diagram-flow.json
-python3.12 catlang.py flow-run /tmp/diagram-flow.json --args '[10]'
-python3.12 -m unittest discover -s tests -p 'test_flow*.py' -q
-python3.12 -m unittest discover -s tests -p test_functional_ir.py -q
-python3.12 -m unittest discover -s tests -p test_functional_vm.py -q
-python3.12 catlang.py fun examples/streams.df
-python3.12 catlang.py fun examples/streams.df --engine vm
-python3.12 -m unittest discover -s tests -p test_streams.py -q
-python3.12 -m unittest discover -s tests -p test_permissions.py -q
-python3.12 -m unittest discover -s tests -p test_foundations.py -q
-python3.12 -m unittest discover -s tests -p test_v3.py -q
 ```
-
-The version command prints `diagram-language 3.10.0-alpha10`. The flow run returns `[55]`. For the full RV64 suite on macOS, use Homebrew LLVM and LLD, or set `RISCV_CLANG` and `RISCV_LLD` to compatible tool paths. The complete flow scope and remaining roadmap are in `docs/ALPHA10_FLOW.md` and `docs/ROADMAP_STATUS.md`.

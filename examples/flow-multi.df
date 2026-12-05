@@ -1,0 +1,3 @@
+// A two-argument tail-recursive function in the typed flow fragment.
+let rec sum n acc = if n <= 0 then acc else sum(n - 1, acc + n) in
+sum

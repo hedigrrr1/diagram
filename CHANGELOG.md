@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.10.0-alpha11
+
+- Compile curried source functions with multiple monomorphic scalar parameters into one typed flow entry block.
+- Support direct multi-argument calls, tail recursion and mutual recursion; preserve evaluated arguments across later branches.
+- Give every compiled helper and branch block its own return type, including Boolean helpers called by integer functions.
+- Add a two-argument recursive example and interpreter/VM/flow comparison cases.
+
 ## 3.10.0-alpha10
 
 - Add a portable typed block artifact with checked branches, jumps, calls, scalar registers, multi-output boundaries and bounded execution.
