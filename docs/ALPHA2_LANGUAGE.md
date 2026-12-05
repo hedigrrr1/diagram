@@ -1,4 +1,4 @@
-# Functional modules and graph effects in 3.10.0-alpha2
+# Functional modules and graph effects in 3.10.0-alpha3
 
 ## Check a parallel plan before execution
 
@@ -8,7 +8,7 @@ python3.12 catlang.py fun-check examples/ledger/parallel.df --effects
 
 The example imports two graph plans and passes them to a curried functional wrapper. Their validated graphs supply their read and write sets. For footprints $(R_f,W_f)$ and $(R_g,W_g)$, a tensor requires $W_f$ disjoint from $R_g\cup W_g$ and $W_g$ disjoint from $R_f\cup W_f$ under the graph's location alias relation. The checker unions the sets for an accepted tensor. Replace the second `vault.write_right` with `vault.write_left` to see the checker reject it before either functional engine runs. Checking the wrapper itself reports the outstanding disjointness constraint.
 
-The inference pass tracks direct imports, ordinary nonrecursive let aliases, annotations, curried wrappers and known tensors. It can lose precision through record projections, recursive calls, dynamic choices, higher-order parameters and sequential graph specialization. Unknown combinations are checked when the actual plans are composed. A successful type check alone does not establish independence for all inputs. The timing improvement for pure graph validation comes from skipping interference comparisons on graphs without writes. Validation can still compare quadratically many effectful nodes.
+The inference pass tracks direct imports, ordinary nonrecursive let aliases, annotations and curried wrappers. It does not infer a union summary for runtime choices or recursive calls. If either side of a tensor is unknown, checking rejects that composition before evaluation. When the checker accepts a tensor, it has established disjointness for the concrete graph footprints it knows. This is a restricted static rule, not general effect polymorphism. The timing improvement for pure graph validation comes from skipping interference comparisons on graphs without writes. Validation can still compare quadratically many effectful nodes.
 
 ## Share data types and inspect matches
 

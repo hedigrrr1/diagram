@@ -5,6 +5,11 @@ from effects import Footprint
 
 
 @dataclass(frozen=True)
+class Unknown:
+    reason: str = 'footprint is not statically known'
+
+
+@dataclass(frozen=True)
 class First:
     left: object
 
@@ -27,8 +32,10 @@ def parallel(left, right, pending):
         if left.conflicts(right):
             raise DiagramError('static tensor interference between known plan footprints')
         return Footprint(left.reads | right.reads, left.writes | right.writes)
-    if left is None or right is None:
-        return None
+    if isinstance(left, Unknown) or isinstance(right, Unknown) or left is None or right is None:
+        raise DiagramError('cannot prove tensor independence: ' +
+                           (getattr(left, 'reason', None) or getattr(right, 'reason', None)
+                            or 'one or both plan footprints are unknown'))
     constraint = Parallel(left, right)
     pending.append(constraint)
     return constraint
@@ -39,6 +46,8 @@ def apply(fn, arg, pending):
         return First(arg)
     if isinstance(fn, First):
         return parallel(fn.left, arg, pending)
+    if isinstance(fn, Unknown):
+        return Unknown('called function has no known plan effect summary')
     if not isinstance(fn, Function):
         return None
 

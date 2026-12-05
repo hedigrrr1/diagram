@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.0-alpha3
+
+- Reject tensor composition during type checking when a plan footprint is unknown. Preserve static footprints through ordinary aliases, runtime-selected values, and curried wrapper constraints. Known conflicting footprints still receive a direct interference error.
+- Document the static rule as a guarantee for known graph footprints, with explicit limits for recursion and runtime choices.
+
 ## 3.10.0-alpha2
 
 - Track known plan footprints and latent tensor constraints during inference. Inspect them with `fun-check --effects`.

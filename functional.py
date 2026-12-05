@@ -195,6 +195,8 @@ class Infer:
             binding, labels = lookup_path(e[1], env)
             if not labels and binding.plan_info is not None:
                 self.plan_info[id(e)] = binding.plan_info
+            elif not labels and isinstance(binding.type, Ty) and binding.type.name == 'Plan':
+                self.plan_info[id(e)] = plan_effects.Unknown()
             t = self.instance(binding)
             for label in labels:
                 t = self.select(t, label)
@@ -230,13 +232,17 @@ class Infer:
             del self.obligations[start:]
             result = self.plan_info.get(id(e[2]))
             if result is not None or requires:
-                self.plan_info[id(e)] = plan_effects.Function(param, result, requires)
+                self.plan_info[id(e)] = plan_effects.Function(
+                    param, result if result is not None else plan_effects.Unknown(),
+                    requires)
             return arrow(self.apply(x),self.apply(t))
         if tag=='app':
             f=self.infer(e[1],env,ctors); x=self.infer(e[2],env,ctors); y=self.fresh(); self.unify(f,arrow(x,y))
             op = self.plan_info.get(id(e[1]))
             arg = self.plan_info.get(id(e[2]))
             info = plan_effects.apply(op, arg, self.obligations)
+            if op == 'tensor_plan' and arg is None:
+                info = plan_effects.First(plan_effects.Unknown())
             if info is not None:
                 self.plan_info[id(e)] = info
             return self.apply(y)
