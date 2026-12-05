@@ -1,0 +1,2 @@
+// The Diagram compiler pass folds the comparison and selects the true branch.
+fun x -> if 2 + 3 > 4 then x + 1 else x + 2

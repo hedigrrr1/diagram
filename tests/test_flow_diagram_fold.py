@@ -76,6 +76,55 @@ class DiagramFold(unittest.TestCase):
         self.assertEqual(optimized.blocks[0].ops[-1], ('const', 2))
         self.assertEqual(original.run([]), optimized.run([]))
 
+    def test_diagram_facts_simplify_constant_branch(self):
+        for sign, target, outcome in (('>', 1, 8), ('<', 2, 9)):
+            with self.subTest(sign=sign):
+                original = compile_unit(prepare(f'fun x -> if 2 + 3 {sign} 4 then x + 1 else x + 2'))
+                optimized = fold(original)
+                self.assertEqual(original.blocks[0].end[0], 'branch')
+                self.assertEqual(optimized.blocks[0].end[:2], ('jump', target))
+                self.assertIn(('const', sign == '>'), optimized.blocks[0].ops)
+                for value in (-3, 0, 7):
+                    self.assertEqual(original.run([value]), optimized.run([value]))
+                with tempfile.TemporaryDirectory() as directory:
+                    executable = build_executable(optimized, Path(directory) / 'program')
+                    result = subprocess.run([executable, '7'], capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)['values'], [outcome])
+
+    def test_false_branch_claim_is_rejected(self):
+        program = Program.from_data({'format': 'diagram-flow-v1', 'results': ['Int'],
+                                     'blocks': [
+                                         {'params': ['Int'], 'ops': [['const', True]],
+                                          'end': ['branch', 1, 1, [0], 2, [0]]},
+                                         {'params': ['Int'], 'ops': [], 'end': ['return', [0]]},
+                                         {'params': ['Int'], 'ops': [], 'end': ['return', [0]]},
+                                     ]})
+        false_fact = [{'folded': False, 'known': True, 'value': 0,
+                       'left': 0, 'right': 0}]
+        with patch('flow_diagram_fold._proposals', return_value=false_fact):
+            with self.assertRaisesRegex(DiagramError, 'branch analysis'):
+                fold(program)
+
+    def test_boolean_comparisons_match_reference(self):
+        operations = [['const', -2], ['const', 3],
+                      *[[name, 0, 1] for name in
+                        ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int')],
+                      ['not', 4]]
+        original = Program.from_data({'format': 'diagram-flow-v1',
+                                      'results': ['Bool'] * 7,
+                                      'blocks': [{'params': [], 'ops': operations,
+                                                  'end': ['return', list(range(2, 9))]}]})
+        optimized = fold(original)
+        self.assertEqual(original.run([]), optimized.run([]))
+        self.assertTrue(all(op[0] == 'const' and type(op[1]) is bool
+                            for op in optimized.blocks[0].ops[2:]))
+        with tempfile.TemporaryDirectory() as directory:
+            executable = build_executable(optimized, Path(directory) / 'program')
+            result = subprocess.run([executable], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['values'], list(original.run([])))
+
 
 if __name__ == '__main__':
     unittest.main()

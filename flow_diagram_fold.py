@@ -25,7 +25,9 @@ ROOT = Path(__file__).resolve().parent
 ANALYSIS = ROOT / 'compiler' / 'propagate.df'
 KERNEL = ROOT / 'compiler' / 'scalar_fold.df'
 OPCODES = {'add': 0, 'sub': 1, 'mul': 2, 'neg': 3, 'inc': 4,
-           'dec': 5, 'double': 6, 'div_int': 7, 'mod_int': 8}
+           'dec': 5, 'double': 6, 'div_int': 7, 'mod_int': 8,
+           'eq': 9, 'eq_int': 10, 'lt_int': 11, 'le_int': 12,
+           'gt_int': 13, 'ge_int': 14, 'not': 15}
 MAX_BLOCK_OPS = 128
 MAX_ANALYSIS_BLOCKS = 32
 MAX_ATTEMPTS = 256
@@ -34,6 +36,8 @@ MAX_ATTEMPTS = 256
 def _record(op):
     if op[0] == 'const' and type(op[1]) is int:
         return {'tag': 0, 'a': 0, 'b': 0, 'literal': op[1]}
+    if op[0] == 'const' and type(op[1]) is bool:
+        return {'tag': 17, 'a': 0, 'b': 0, 'literal': int(op[1])}
     if op[0] in OPCODES:
         return {'tag': OPCODES[op[0]] + 1, 'a': op[1],
                 'b': op[2] if len(op) > 2 else 0, 'literal': 0}
@@ -93,7 +97,8 @@ def _fallback(block, kernel, attempts):
     known = [None] * len(block['params'])
     for op in block['ops']:
         if op[0] == 'const':
-            known.append(op[1] if type(op[1]) is int and fits(op[1]) else None)
+            known.append(op[1] if type(op[1]) is bool or
+                         (type(op[1]) is int and fits(op[1])) else None)
             continue
         if op[0] not in OPCODES or attempts >= MAX_ATTEMPTS:
             known.append(None)
@@ -111,10 +116,10 @@ def _fallback(block, kernel, attempts):
         if status != 0:
             raise DiagramError(f'Diagram fold kernel failed with status {status}')
         reference = OPS[op[0]][2](*values)
-        if type(value) is not int or value != reference or not fits(value):
+        if type(reference) not in (int, bool) or value != int(reference) or not fits(value):
             raise DiagramError('native fold disagrees with the Python reference')
-        op[:] = ['const', value]
-        known.append(value)
+        op[:] = ['const', reference]
+        known.append(reference)
     return attempts
 
 
@@ -124,8 +129,8 @@ def fold(program: Program, compiler=None) -> Program:
         raise DiagramError('Diagram fold requires a checked flow program')
     rows = program.to_data()
     candidates = [block for block in rows['blocks']
-                  if any(op[0] == 'const' and type(op[1]) is int for op in block['ops']) and
-                  any(op[0] in OPCODES for op in block['ops'])]
+                  if any(op[0] == 'const' and type(op[1]) in (int, bool) for op in block['ops']) and
+                  (any(op[0] in OPCODES for op in block['ops']) or block['end'][0] == 'branch')]
     eligible = [block for block in candidates if len(block['ops']) <= MAX_BLOCK_OPS][:MAX_ANALYSIS_BLOCKS]
     selected = {id(block) for block in eligible}
     fallback = [block for block in candidates if id(block) not in selected]
@@ -136,9 +141,6 @@ def fold(program: Program, compiler=None) -> Program:
     if eligible:
         analysis = ModuleLoader.for_file(ANALYSIS).functional(ANALYSIS)
         proposals = [_proposals(analysis, block) for block in eligible]
-    if not fallback and not any(item['folded'] for result in proposals for item in result):
-        return program
-
     kernel_program = compile_unit(prepare(KERNEL.read_text(encoding='utf-8')))
     with tempfile.TemporaryDirectory(prefix='diagram-fold-') as directory:
         kernel = _kernel_function(kernel_program, directory, compiler)
@@ -151,7 +153,8 @@ def fold(program: Program, compiler=None) -> Program:
                 if op[0] == 'const':
                     if item['folded']:
                         raise DiagramError('Diagram constant analysis proposed an invalid constant')
-                    known.append(op[1] if type(op[1]) is int and fits(op[1]) else None)
+                    known.append(op[1] if type(op[1]) is bool or
+                                 (type(op[1]) is int and fits(op[1])) else None)
                     continue
                 if not item['folded'] or attempts >= MAX_ATTEMPTS:
                     known.append(None)
@@ -165,7 +168,7 @@ def fold(program: Program, compiler=None) -> Program:
                     reference = OPS[op[0]][2](*values)
                 except (DiagramError, ArithmeticError) as error:
                     raise DiagramError(f'Diagram constant analysis folded a failing operation: {error}') from error
-                if type(reference) is not int or not fits(reference) or reference != item['value']:
+                if type(reference) not in (int, bool) or not fits(int(reference)) or int(reference) != item['value']:
                     raise DiagramError('Diagram constant analysis disagrees with the Python reference')
                 if item['left'] != values[0] or (len(values) > 1 and item['right'] != values[1]):
                     raise DiagramError('Diagram constant analysis used the wrong operands')
@@ -175,8 +178,17 @@ def fold(program: Program, compiler=None) -> Program:
                     raise DiagramError(f'Diagram fold kernel rejected a proposal: status {status}')
                 if type(value) is not int or value != item['value']:
                     raise DiagramError('Diagram analysis and native fold disagree')
-                op[:] = ['const', value]
-                known.append(value)
+                op[:] = ['const', reference]
+                known.append(reference)
+            end = block['end']
+            if end[0] == 'branch' and end[1] >= len(block['params']):
+                fact = result[end[1] - len(block['params'])]
+                condition = known[end[1]]
+                if fact['known'] and type(condition) is bool:
+                    if fact['value'] != int(condition):
+                        raise DiagramError('Diagram branch analysis disagrees with the Python reference')
+                    block['end'] = (['jump', end[2], end[3]] if condition
+                                    else ['jump', end[4], end[5]])
         for block in fallback:
             attempts = _fallback(block, kernel, attempts)
     return Program.from_data(rows)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha21
+
+- Extend the Diagram-authored constant analysis to Boolean literals, integer comparisons and `not`.
+- Fold checked constant Boolean operations and replace branches with jumps when the Diagram pass supplies a known condition verified by the Python reference.
+- Add adversarial branch-claim rejection and native parity tests for comparison outputs and simplified control flow.
+
 ## 3.10.0-alpha20
 
 - Move bounded per-block constant analysis and propagation into `compiler/propagate.df`, a Diagram program over typed flow instruction records.
