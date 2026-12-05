@@ -109,6 +109,9 @@ def main(argv=None):
     for cmd in ('fun','fun-check','lower','plan-export'):
         a=subs.add_parser(cmd,help='pure functional frontend')
         a.add_argument('source',help='functional expression file (.df)')
+        if cmd=='fun-check':
+            a.add_argument('--effects', action='store_true', help='show inferred plan footprints or deferred tensor constraints')
+            a.add_argument('--patterns', action='store_true', help='report uncovered or unreachable match cases in this module and its imports')
         if cmd=='fun':
             a.add_argument('--args',help='apply the exported function to a JSON array of arguments')
             a.add_argument('--engine', choices=('interpreter','vm'), default='interpreter',
@@ -382,7 +385,20 @@ def main(argv=None):
                 declarations=compile_file(file)
                 if name in ds or name not in declarations: raise DiagramError(f'invalid or duplicate import {name}')
                 ds[name]=Plan.import_diagram(declarations[name])
-            u=ModuleLoader.for_file(args.source).functional(args.source,ds)
+            check_patterns = args.command == 'fun-check' and args.patterns
+            loader = ModuleLoader.for_file(args.source, check_patterns=check_patterns)
+            u = loader.functional(args.source, ds)
+            if args.command == 'fun-check' and (check_patterns or args.effects):
+                units = {id(dep): dep for dep in (*loader.units.values(), u)}
+                issues = sorted((issue for dep in units.values() for issue in dep.pattern_issues),
+                                key=lambda issue: (issue['module'], issue['line'], issue['column']))
+                report = {'type':pretty(u.type)}
+                if check_patterns: report['issues'] = issues
+                if args.effects:
+                    from plan_effects import describe
+                    report['planEffects'] = describe(u.plan_info)
+                show(report)
+                return int(bool(issues))
             if args.command=='lower':
                 from lower import lower_unit
                 show(lower_unit(u,fuel=args.fuel).graph.serialize())

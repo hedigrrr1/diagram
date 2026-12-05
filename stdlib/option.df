@@ -1,0 +1,11 @@
+// Option<a> represents a value that may be absent.
+pub type Option<a> = None | Some(a);
+
+let map f o = match o with None -> None | Some(x) -> Some(f(x)) end in
+let bind o next = match o with None -> None | Some(x) -> next(x) end in
+let withDefault fallback o = match o with None -> fallback | Some(x) -> x end in
+let rec find predicate xs = match xs with
+    [] -> None
+  | [x, ..rest] -> if predicate(x) then Some(x) else find(predicate, rest)
+end in
+{map, bind, withDefault, find}

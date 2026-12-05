@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.10.0-alpha2
+
+- Track known plan footprints and latent tensor constraints during inference. Inspect them with `fun-check --effects`.
+- Keep arithmetic syntax bound to its primitive operations under lexical shadowing. Skip interference reachability work on graphs without writes.
+- Add public nominal types, constructor imports, tagged JSON input, Option and Result modules and a stock ledger example.
+- Report missing and shadowed match cases in the language server and with `fun-check --patterns`.
+
 ## 3.10.0-alpha1
 
 - Compile checked functional modules to an in-memory stack VM with lexical closures, conditional jumps, pattern matching, tail calls and explicit frames for non-tail calls. Run a program using `fun --engine vm`.

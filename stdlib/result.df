@@ -1,0 +1,20 @@
+// Result<error, value>. Bind stops at the first error.
+pub type Result<e,a> = Ok(a) | Err(e);
+
+let map f r = match r with
+    Ok(x) -> Ok(f(x))
+  | Err(e) -> Err(e)
+end in
+let bind r next = match r with
+    Ok(x) -> next(x)
+  | Err(e) -> Err(e)
+end in
+let mapError f r = match r with
+    Ok(x) -> Ok(x)
+  | Err(e) -> Err(f(e))
+end in
+let fold onError onOk r = match r with
+    Ok(x) -> onOk(x)
+  | Err(e) -> onError(e)
+end in
+{map, bind, mapError, fold}

@@ -24,7 +24,7 @@ function bodies. The imported graph is inlined, so ownership and effect
 checking still take place on the combined graph. Cyclic imports are rejected.
 
 A `.df` file exports its final expression as a single value. A record can group named functions and data under the import alias. Its top-level
-`let` bindings and constructors are private. A pure graph enters the functional
+`let` bindings are private. Constructors declared with `pub type` are available as `alias::Constructor`. A pure graph enters the functional
 frontend as a `Hom`; a resource-bearing or effectful graph enters as a `Plan`.
 
 ```ocaml
@@ -37,9 +37,7 @@ let pipeline = compose(math.square,math.square) in
 ```
 
 The result is `(true,18)`. Polymorphic imports are independently instantiated
-at each use. Nominal user-defined algebraic types cannot currently cross file
-boundaries; their values may be hidden inside closures whose exported types
-use only the supported public types, including structural records and finite lists. Imported functional modules are checked
+at each use. A module can export nominal types declared with `pub type`. A private nominal type may be hidden inside a closure with a public signature. Imported functional modules are checked
 without evaluation. When execution is requested, all imports are evaluated
 eagerly, once per evaluation, using the same fuel counter as the entry point.
 An unused import can therefore diverge. Cycles between modules are not allowed.
@@ -181,7 +179,7 @@ extension for `.cat` and `.df`. To install it locally on macOS or Linux:
 
 ```sh
 mkdir -p ~/.vscode/extensions
-cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha1
+cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha2
 ```
 
 Reload VS Code. This extension provides syntax highlighting and brackets, not

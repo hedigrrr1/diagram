@@ -1,0 +1,3 @@
+import "../permissions.cat" as vault;
+let both first second = tensor_plan(first,second) in
+both(vault.write_left,vault.write_right)

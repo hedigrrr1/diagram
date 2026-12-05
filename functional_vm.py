@@ -205,7 +205,7 @@ class FunctionalVM:
                     fn.env.update(bindings)
                 frame.bind(bindings, instruction[2])
             elif op in ('try_pattern', 'bind_pattern'):
-                bindings = match(instruction[1], stack[-1])
+                bindings = match(instruction[1], stack[-1], frame.env)
                 if bindings is None:
                     if op == 'bind_pattern':
                         raise DiagramError('value does not match let pattern')

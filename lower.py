@@ -106,6 +106,7 @@ def lower_unit(unit, name='lowered', fuel=100000):
         return Builtin(apply, 2)
     for name_op in ('lt_int', 'le_int', 'gt_int', 'ge_int', 'div_int', 'mod_int'):
         symbolic[name_op] = unsupported_op(name_op)
+    symbolic.update({'#operator:'+key: value for key, value in symbolic.items()})
     ev = Evaluator(fuel)
     cache = {}
     def specialize(module):

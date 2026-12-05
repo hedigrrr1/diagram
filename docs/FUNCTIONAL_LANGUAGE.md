@@ -86,7 +86,7 @@ Functional instructions are compiled in memory for each invocation. The serializ
 
 ## Calling from JSON
 
-JSON integers, Booleans, strings and null supply `Int`, `Bool`, `Text` and `Unit` respectively. Objects supply records with source-language field names. Arrays supply homogeneous lists. For a parameter explicitly or implicitly constrained to a pair, a two-element array supplies its two components. Constraints are checked before the program executes. JSON has no input representation for functions, capabilities or user-defined constructors.
+JSON integers, Booleans, strings and null supply `Int`, `Bool`, `Text` and `Unit` respectively. Objects supply records with source-language field names. Arrays supply homogeneous lists. For a parameter explicitly or implicitly constrained to a pair, a two-element array supplies its two components. Constraints are checked before the program executes. Public algebraic inputs use tagged JSON objects with constructor and fields keys. Functions and live capabilities have no JSON input representation.
 
 ## Compiling a record function
 
@@ -100,4 +100,4 @@ python3.12 catlang.py lower examples/records/advance.df > "$graph_file"
 python3.12 catlang.py graph-run "$graph_file" --args '[1,2,3,-1]'
 ```
 
-The functional result is `{"x":4,"y":1}`. The graph's output wires carry `[4,1]`. Imported functions are specialized with the same rules as the entry module. Graph boundaries must be monomorphic and contain scalar, unit, pair or closed record types. The graph compiler accepts straight-line field access, updates, structural destructuring and supported scalar operations. Lists, recursive calls, runtime branches, ordering comparisons and division can run through either functional engine. User-defined algebraic types remain local to their declaring module.
+The functional result is `{"x":4,"y":1}`. The graph's output wires carry `[4,1]`. Imported functions are specialized with the same rules as the entry module. Graph boundaries must be monomorphic and contain scalar, unit, pair or closed record types. The graph compiler accepts straight-line field access, updates, structural destructuring and supported scalar operations. Lists, recursive calls, runtime branches, ordering comparisons and division can run through either functional engine. Use `pub type` to share a declaration. See [public types and plan effects](ALPHA2_LANGUAGE.md).

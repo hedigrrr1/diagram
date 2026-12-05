@@ -11,9 +11,9 @@ from modules import prepare, evaluate, public_type, NAME, ModuleLoader
 
 class Session:
     def __init__(self,fuel=100000):
-        self.fuel=fuel; self.bindings={}
+        self.fuel=fuel; self.bindings={}; self.interfaces={}
 
-    def check(self,source): return prepare(source,bindings=self.bindings)
+    def check(self,source): return prepare(source,bindings=self.bindings,interfaces=self.interfaces)
 
     def bind(self,name,source):
         if not NAME.fullmatch(name) or name in KW or name in self.bindings:
@@ -46,6 +46,8 @@ class Session:
         if set(pending)&(set(self.bindings)|set(setup([], {})[1])):
             raise DiagramError('module import conflicts with an existing binding')
         self.bindings.update(pending)
+        if path.suffix == '.df':
+            self.interfaces[alias] = u.exports
         return '\n'.join(f'{n}: {pretty(t)}' for n,(t,_) in sorted(pending.items()))
 
     def command(self,line):
@@ -53,7 +55,10 @@ class Session:
         if not line: return ''
         if line==':help': return ':let name = expression | :type expression | :load FILE as alias | :env | :reset | :quit'
         if line==':env': return '\n'.join(f'{n}: {pretty(t)}' for n,(t,_) in sorted(self.bindings.items()))
-        if line==':reset': self.bindings.clear(); return 'environment cleared'
+        if line==':reset':
+            self.bindings.clear()
+            self.interfaces.clear()
+            return 'environment cleared'
         if line.startswith(':type '): return pretty(self.check(line[6:]).type)
         if line.startswith(':load '):
             import shlex

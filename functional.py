@@ -5,17 +5,49 @@ code can cross the unrestricted boundary as a Plan; live resources cannot.
 General recursion is explicitly marked `rec`, fuel-bounded by the evaluator.
 """
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from effects import Footprint
 from record_types import Record, RecordType, record_type
 import re
 import json
 import operator
+import plan_effects
 from core import Diagram, DiagramError, Machine, optimize, TYPES
 
 
 @dataclass(frozen=True)
+class NominalName:
+    """A public type or constructor belonging to one defining module revision."""
+    revision: object
+    module: str = field(compare=False)
+    local: str
+
+    def __str__(self):
+        return f'{self.module}::{self.local}'
+
+
+@dataclass(frozen=True)
+class Constructor:
+    tag: NominalName
+    type: object
+    arity: int
+
+    def value(self):
+        if self.arity == 0:
+            return Data(self.tag, ())
+        return Builtin(lambda *xs: Data(self.tag, xs), self.arity)
+
+
+@dataclass(frozen=True)
+class PublicType:
+    name: NominalName
+    arity: int
+    constructors: dict
+
+
+@dataclass(frozen=True)
 class Ty:
-    name: str
+    name: str | NominalName
     args: tuple = ()
 
 @dataclass(frozen=True)
@@ -26,6 +58,7 @@ class Var:
 class Scheme:
     vars: frozenset
     type: object
+    plan_info: object = None
 
 INT=Ty('Int'); BOOL=Ty('Bool'); TEXT=Ty('Text'); UNIT=Ty('Unit')
 def arrow(a,b): return Ty('->',(a,b))
@@ -72,7 +105,7 @@ def lookup_path(name, env):
 
 
 class Infer:
-    def __init__(self): self.next=0; self.sub={}
+    def __init__(self): self.next=0; self.sub={}; self.matches=[]; self.plan_info={}; self.obligations=[]
     def fresh(self):
         v=Var(self.next); self.next+=1; return v
     def apply(self,t):
@@ -92,7 +125,11 @@ class Infer:
             return
         if isinstance(a, RecordType) or isinstance(b, RecordType):
             raise DiagramError(f'type mismatch: {pretty(a)} versus {pretty(b)}')
-        if a.name!=b.name or len(a.args)!=len(b.args): raise DiagramError(f'type mismatch: {pretty(a)} versus {pretty(b)}')
+        if a.name!=b.name or len(a.args)!=len(b.args):
+            left, right = pretty(a), pretty(b)
+            if left == right and isinstance(a.name, NominalName):
+                raise DiagramError(f'type mismatch: {left} comes from different module revisions')
+            raise DiagramError(f'type mismatch: {left} versus {right}')
         for x,y in zip(a.args,b.args): self.unify(x,y)
     def unify_records(self, a, b):
         left, right = dict(a.fields), dict(b.fields)
@@ -133,7 +170,7 @@ class Infer:
             return variables[name]
         if self.arities.get(name) != len(args):
             raise DiagramError(f'unknown type or wrong arity {name}')
-        return Ty(name, tuple(self.annotation(t, variables) for t in args))
+        return Ty(self.type_names.get(name, name), tuple(self.annotation(t, variables) for t in args))
 
     def instance(self,s):
         m={v:self.fresh() for v in s.vars}
@@ -156,6 +193,8 @@ class Infer:
         if tag=='lit': return {int:INT,bool:BOOL,str:TEXT,type(None):UNIT}[type(e[1])]
         if tag=='var':
             binding, labels = lookup_path(e[1], env)
+            if not labels and binding.plan_info is not None:
+                self.plan_info[id(e)] = binding.plan_info
             t = self.instance(binding)
             for label in labels:
                 t = self.select(t, label)
@@ -179,12 +218,28 @@ class Infer:
         if tag == 'annotate':
             t = self.annotation(e[2])
             self.unify(t, self.infer(e[1], env, ctors))
+            self.plan_info[id(e)] = self.plan_info.get(id(e[1]))
             return self.apply(t)
         if tag=='pair': return pair(self.infer(e[1],env,ctors),self.infer(e[2],env,ctors))
         if tag=='lam':
-            x=self.annotation(e[3]) if len(e)==4 else self.fresh(); t=self.infer(e[2],{**env,e[1]:Scheme(frozenset(),x)},ctors); return arrow(self.apply(x),self.apply(t))
+            x = self.annotation(e[3]) if len(e)==4 else self.fresh()
+            param = object()
+            start = len(self.obligations)
+            t = self.infer(e[2], {**env,e[1]:Scheme(frozenset(),x,param)}, ctors)
+            requires = tuple(dict.fromkeys(self.obligations[start:]))
+            del self.obligations[start:]
+            result = self.plan_info.get(id(e[2]))
+            if result is not None or requires:
+                self.plan_info[id(e)] = plan_effects.Function(param, result, requires)
+            return arrow(self.apply(x),self.apply(t))
         if tag=='app':
-            f=self.infer(e[1],env,ctors); x=self.infer(e[2],env,ctors); y=self.fresh(); self.unify(f,arrow(x,y)); return self.apply(y)
+            f=self.infer(e[1],env,ctors); x=self.infer(e[2],env,ctors); y=self.fresh(); self.unify(f,arrow(x,y))
+            op = self.plan_info.get(id(e[1]))
+            arg = self.plan_info.get(id(e[2]))
+            info = plan_effects.apply(op, arg, self.obligations)
+            if info is not None:
+                self.plan_info[id(e)] = info
+            return self.apply(y)
         if tag=='if':
             self.unify(self.infer(e[1],env,ctors),BOOL); a=self.infer(e[2],env,ctors); b=self.infer(e[3],env,ctors); self.unify(a,b); return self.apply(a)
         if tag == 'let_pattern':
@@ -199,7 +254,11 @@ class Infer:
                 if rhs[0]!='lam': raise DiagramError('rec requires a function')
                 v=self.fresh(); t=self.infer(rhs,{**env,name:Scheme(frozenset(),v)},ctors); self.unify(v,t); t=self.apply(v)
             else: t=self.infer(rhs,env,ctors)
-            return self.infer(body,{**env,name:self.generalize(env,t)},ctors)
+            scheme = self.generalize(env, t)
+            bound = Scheme(scheme.vars, scheme.type, self.plan_info.get(id(rhs)))
+            result = self.infer(body, {**env,name:bound}, ctors)
+            self.plan_info[id(e)] = self.plan_info.get(id(body))
+            return result
         if tag == 'letrec_group':
             pending = {n: self.fresh() for n, _ in e[1]}
             inside = {**env, **{n: Scheme(frozenset(), t) for n, t in pending.items()}}
@@ -211,6 +270,7 @@ class Infer:
             return self.infer(e[2], {**env, **schemes}, ctors)
         if tag=='match':
             scrut=self.infer(e[1],env,ctors); result=self.fresh()
+            self.matches.append((e, scrut))
             for p,body in e[2]:
                 bindings={}; self.pattern(p,scrut,bindings,ctors)
                 self.unify(result,self.infer(body,{**env,**{k:Scheme(frozenset(),v) for k,v in bindings.items()}},ctors))
@@ -263,22 +323,27 @@ def pretty(t):
         if x.name=='->': return '('+go(x.args[0])+' -> '+go(x.args[1])+')'
         if x.name=='#list': return '[' + go(x.args[0]) + ']'
         if x.name=='Pair': return '('+go(x.args[0])+', '+go(x.args[1])+')'
-        return x.name+('<'+', '.join(map(go,x.args))+'>' if x.args else '')
+        return str(x.name)+('<'+', '.join(map(go,x.args))+'>' if x.args else '')
     return go(t)
 
 
-TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|->|==|!=|<=|>=|&&|\|\||[(){}\[\]<>:.,;=|+*/%\-]')
+TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|::|->|==|!=|<=|>=|&&|\|\||[(){}\[\]<>:.,;=|+*/%\-]')
 ID=re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
 KW=set('type let rec in fun if then else match with end true false'.split())
 class Parser:
     def __init__(self,s):
+        self.public_types = set()
+        self.offsets = []
+        self.match_sites = {}
         self.ts=[]; i=0
         while i<len(s):
             m=TOKEN.match(s,i)
             if not m: raise DiagramError(f'unexpected character at offset {i}: {s[i]!r}')
             t=m.group(); i=m.end()
-            if not t.isspace() and not t.startswith('//'): self.ts.append(t)
-        self.ts.append('<EOF>'); self.i=0
+            if not t.isspace() and not t.startswith('//'):
+                self.ts.append(t)
+                self.offsets.append(m.start())
+        self.ts.append('<EOF>'); self.offsets.append(len(s)); self.i=0
     def peek(self): return self.ts[self.i]
     def take(self,t):
         if self.peek()==t: self.i+=1; return True
@@ -289,6 +354,15 @@ class Parser:
         t=self.peek()
         if not ID.fullmatch(t) or t in KW: raise DiagramError(f'expected name, got {t}')
         self.i+=1; return t
+    def qualified_name(self):
+        name = self.name()
+        if self.take('::'):
+            member = self.name()
+            if not member[0].isupper():
+                raise DiagramError('a qualified type or constructor must start with an uppercase letter')
+            name += '::' + member
+        return name
+
     def seq(self,fn,end):
         if self.take(end): return ()
         a=[fn()]
@@ -368,7 +442,7 @@ class Parser:
                 a = ('Pair', (a, self.ty()))
             self.expect(')')
             return a
-        n=self.name(); args=self.seq(self.ty,'>') if self.take('<') else (); return n,args
+        n=self.qualified_name(); args=self.seq(self.ty,'>') if self.take('<') else (); return n,args
     def declaration(self):
         n=self.name(); ps=self.seq(self.name,'>') if self.take('<') else ()
         self.expect('='); self.take('|'); cs=[]
@@ -378,8 +452,15 @@ class Parser:
         self.expect(';'); return n,ps,tuple(cs)
     def parse(self):
         ds=[]
-        while self.take('type'): ds.append(self.declaration())
-        e=self.expr(); self.expect('<EOF>'); return ds,e
+        while self.peek() == 'type' or self.ts[self.i:self.i+2] == ['pub', 'type']:
+            public = self.take('pub')
+            self.expect('type')
+            declaration = self.declaration()
+            ds.append(declaration)
+            if public:
+                self.public_types.add(declaration[0])
+        e = ('lit', None) if self.public_types and self.peek() == '<EOF>' else self.expr()
+        self.expect('<EOF>'); return ds,e
     def expr(self):
         if self.take('let'):
             rec = self.take('rec')
@@ -417,11 +498,17 @@ class Parser:
         if self.take('if'):
             c=self.expr(); self.expect('then'); a=self.expr(); self.expect('else'); return ('if',c,a,self.expr())
         if self.take('match'):
+            offset = self.offsets[self.i-1]
+            arm_offsets = []
             e=self.expr(); self.expect('with'); self.take('|'); cases=[]
             while True:
+                arm_offsets.append(self.offsets[self.i])
                 p=self.pattern(); self.expect('->'); cases.append((p,self.expr()))
                 if not self.take('|'): break
-            self.expect('end'); return ('match',e,tuple(cases))
+            self.expect('end')
+            expr = ('match', e, tuple(cases))
+            self.match_sites[id(expr)] = offset, arm_offsets
+            return expr
         return self.binary(0)
     def binary(self,minp):
         x = self.call()
@@ -439,13 +526,13 @@ class Parser:
             elif op == '||':
                 x = ('if', x, ('lit', True), y)
             else:
-                x = ('app', ('app', ('var', operations[op]), x), y)
+                x = ('app', ('app', ('var', '#operator:'+operations[op]), x), y)
                 if op == '!=':
-                    x = ('app', ('var', 'not'), x)
+                    x = ('app', ('var', '#operator:not'), x)
         return x
     def call(self):
         if self.take('-'):
-            return ('app', ('var','neg'), self.call())
+            return ('app', ('var','#operator:neg'), self.call())
         e = self.atom()
         while True:
             if self.take('('):
@@ -479,7 +566,7 @@ class Parser:
         t=self.peek()
         if t.isdigit() or t.startswith('"') or t in ('true','false'):
             self.i+=1; return ('lit',json.loads(t) if not t.isdigit() else int(t))
-        return ('var',self.name())
+        return ('var',self.qualified_name())
     def pattern(self):
         if self.take('['): return self.list_items(self.pattern)
         if self.take('{'):
@@ -492,8 +579,8 @@ class Parser:
         t=self.peek()
         if t.isdigit() or t.startswith('"') or t in ('true','false'):
             self.i+=1; return ('lit',json.loads(t) if not t.isdigit() else int(t))
-        n=self.name()
-        if n[0].isupper(): return ('ctor',n,self.seq(self.pattern,')') if self.take('(') else ())
+        n=self.qualified_name()
+        if '::' in n or n[0].isupper(): return ('ctor',n,self.seq(self.pattern,')') if self.take('(') else ())
         return ('bind',n)
 
 
@@ -516,7 +603,7 @@ EMPTY_LIST = ListValue()
 
 @dataclass(frozen=True)
 class Data:
-    name: str
+    name: str | NominalName
     fields: tuple
 @dataclass
 class Closure:
@@ -623,6 +710,11 @@ class Plan:
     def tensor(self, other):
         return Plan(self.graph.tensor(other.graph), pair(self.source, other.source), pair(self.target, other.target))
 
+    def footprint(self):
+        nodes = self.graph.effects().values()
+        return Footprint(frozenset().union(*(f.reads for f in nodes)),
+                         frozenset().union(*(f.writes for f in nodes)))
+
     def effects(self):
         fs = tuple(self.graph.effects().values())
         return {'reads': sorted(set().union(*(f.reads for f in fs)), key=repr),
@@ -634,7 +726,7 @@ class Plan:
         return Machine(self.graph, inputs, world)
 
 
-def setup(decls,diagrams):
+def setup(decls, diagrams, *, public_names=None, interfaces=None):
     inf=Infer(); env={}; vals={}; ctors={}; arities={**{t:0 for t in TYPES},'Unit':0,'Pair':2,'Hom':2,'Plan':2,'#list':1,'->':2}
     def mono(name,t,v): env[name]=Scheme(frozenset(),t); vals[name]=v
     def poly(name,t,v): env[name]=Scheme(frozenset(free(t)),t); vals[name]=v
@@ -665,26 +757,55 @@ def setup(decls,diagrams):
     poly('tensor_plan',arrows(plan_type(a,b),plan_type(c,d),plan_type(pair(a,c),pair(b,d))),Builtin(lambda f,g:f.tensor(g),2))
     poly('plan_effects',arrow(plan_type(a,b),TEXT),Builtin(lambda f:json.dumps(f.effects(),sort_keys=True),1))
     mono('upper',arrow(TEXT,TEXT),Builtin(str.upper,1))
+    for op in ('add','sub','mul','neg','not','eq_int','lt_int','le_int','gt_int','ge_int','div_int','mod_int'):
+        env['#operator:'+op], vals['#operator:'+op] = env[op], vals[op]
+    tensor_scheme = env['tensor_plan']
+    env['tensor_plan'] = Scheme(tensor_scheme.vars, tensor_scheme.type, 'tensor_plan')
     for n,m in diagrams.items():
         if n in env: raise DiagramError(f'duplicate imported name {n}')
-        if isinstance(m,Plan): mono(n,plan_type(m.source,m.target),m)
+        if isinstance(m,Plan):
+            mono(n,plan_type(m.source,m.target),m)
+            env[n] = Scheme(frozenset(), env[n].type, m.footprint())
         else:
             if not isinstance(m,Morphism): m=Morphism.import_diagram(m)
             mono(n,hom(m.source,m.target),m)
+    inf.type_names = dict(public_names or {})
+    for alias, definitions in (interfaces or {}).items():
+        for definition in definitions.values():
+            qualified = f'{alias}::{definition.name.local}'
+            inf.type_names[qualified] = definition.name
+            arities[qualified] = definition.arity
+            for local, constructor in definition.constructors.items():
+                name = f'{alias}::{local}'
+                # Variables in an imported constructor belong to its original
+                # inference run. Instantiate them before adding a local scheme.
+                t = inf.instance(Scheme(frozenset(free(constructor.type)), constructor.type))
+                poly(name, t, constructor.value())
+                ctors[name] = (env[name], constructor.arity)
+                vals['#ctor:' + name] = constructor.tag
     for n,ps,cs in decls:
         if n in arities or not n[0].isupper() or len(set(ps))!=len(ps): raise DiagramError(f'invalid type declaration {n}')
         arities[n]=len(ps)
     inf.arities = arities
     for n,ps,cs in decls:
-        variables={p:inf.fresh() for p in ps}; result=Ty(n,tuple(variables.values()))
+        variables={p:inf.fresh() for p in ps}
+        owner = inf.type_names.get(n, n)
+        result = Ty(owner, tuple(variables.values()))
         for c,ts in cs:
             if c in env or not c[0].isupper(): raise DiagramError(f'invalid or duplicate constructor {c}')
-            args=tuple(inf.annotation(t, variables) for t in ts); t=arrows(*args,result); v=Builtin(lambda *xs,c=c:Data(c,xs),len(args)) if args else Data(c,())
+            args = tuple(inf.annotation(t, variables) for t in ts)
+            t = arrows(*args, result)
+            if isinstance(owner, NominalName):
+                tag = NominalName(owner.revision, owner.module, c)
+                v = Constructor(tag, t, len(args)).value()
+                vals['#ctor:' + c] = tag
+            else:
+                v = Builtin(lambda *xs,c=c: Data(c,xs),len(args)) if args else Data(c,())
             poly(c,t,v); ctors[c]=(env[c],len(args))
     return inf,env,vals,ctors
 
 
-def match(p,x):
+def match(p, x, env=None):
     tag=p[0]
     if tag=='wild': return {}
     if tag=='bind': return {p[1]:x}
@@ -717,11 +838,12 @@ def match(p,x):
         ps = [pat for _, pat in p[1]]
         vs = [values[key] for key, _ in p[1]]
     else:
-        if not isinstance(x,Data) or p[1]!=x.name or len(p[2])!=len(x.fields): return None
+        expected = env.get('#ctor:' + p[1], p[1]) if env is not None else p[1]
+        if not isinstance(x,Data) or expected!=x.name or len(p[2])!=len(x.fields): return None
         ps,vs=p[2],x.fields
     out={}
     for q,v in zip(ps,vs):
-        m=match(q,v)
+        m=match(q,v,env)
         if m is None: return None
         out.update(m)
     return out
@@ -772,7 +894,7 @@ class Evaluator:
                 e,env=f.body,{**f.env,f.arg:x}; continue
             if tag == 'let_pattern':
                 _, pattern, rhs, body = e
-                bindings = match(pattern, self.eval(rhs, env))
+                bindings = match(pattern, self.eval(rhs, env), env)
                 if bindings is None:
                     raise DiagramError('value does not match let pattern')
                 env, e = {**env, **bindings}, body
@@ -786,7 +908,7 @@ class Evaluator:
             if tag=='match':
                 x=self.eval(e[1],env)
                 for p,body in e[2]:
-                    bindings=match(p,x)
+                    bindings=match(p,x,env)
                     if bindings is not None: env={**env,**bindings}; e=body; break
                 else: raise DiagramError('non-exhaustive match')
                 continue
@@ -794,8 +916,9 @@ class Evaluator:
 
 
 def check(source,diagrams=None):
-    ds,e=Parser(source).parse(); inf,env,vals,ctors=setup(ds,diagrams or {})
-    return inf.apply(inf.infer(e,env,ctors)),e,vals
+    from modules import prepare
+    unit = prepare(source, diagrams)
+    return unit.type, unit.expr, unit.values
 
 def execute(source,diagrams=None,fuel=100000):
     t,e,vals=check(source,diagrams)
@@ -806,7 +929,7 @@ def execute(source,diagrams=None,fuel=100000):
 def encode(x):
     if isinstance(x,ListValue): return [encode(v) for v in x]
     if isinstance(x,Record): return {k:encode(v) for k,v in x.fields}
-    if isinstance(x,Data): return {'constructor':x.name,'fields':[encode(v) for v in x.fields]}
+    if isinstance(x,Data): return {'constructor':str(x.name),'fields':[encode(v) for v in x.fields]}
     if isinstance(x,Plan): return {'plan':x.graph.name,'type':pretty(plan_type(x.source,x.target)),'effects':x.effects(),'graph':x.graph.serialize()}
     if isinstance(x,Morphism): return {'morphism':x.graph.name,'type':pretty(hom(x.source,x.target)),'graph':x.graph.serialize()}
     if isinstance(x,(Closure,Builtin)): return '<function>'

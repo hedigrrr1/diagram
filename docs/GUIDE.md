@@ -179,7 +179,7 @@ single pair. Tail calls in tail positions use an evaluation loop. Explicit
 `let rec` functions have a fuel budget (`--fuel`). Non-tail recursion still
 uses the Python stack in the reference interpreter. The compiled execution mode
 (`fun --engine vm`) uses explicit call frames. Pattern matching is checked for types and arity but is
-not exhaustiveness-checked; a missing case is a runtime language error.
+checked for coverage with `fun-check --patterns`. An unhandled case raises a runtime language error.
 
 ```ml
 let id x = x in (id(7), id(true))

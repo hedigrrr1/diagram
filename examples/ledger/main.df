@@ -1,0 +1,12 @@
+import "stock.df" as stock;
+import "@std/result.df" as result;
+
+let rec post balance events = match events with
+    [] -> result::Ok(balance)
+  | [event, ..rest] ->
+        match stock.apply(balance, event) with
+            result::Ok(next) -> post(next, rest)
+          | result::Err(reason) -> result::Err(reason)
+        end
+end in
+fun (events: [stock::Movement]) -> post(0, events)

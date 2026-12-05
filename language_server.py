@@ -15,7 +15,7 @@ from modules import ModuleLoader, split_imports
 from syntax import Parser as CatParser
 
 MAX_MESSAGE=4_000_000
-WORD=re.compile(r'[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*')
+WORD=re.compile(r'[A-Za-z_][A-Za-z_0-9]*(?:(?:\.|::)[A-Za-z_][A-Za-z_0-9]*)*')
 
 
 def path_for(uri):
@@ -82,16 +82,20 @@ class Server:
     def reply(self,i,result): self.send({'jsonrpc':'2.0','id':i,'result':result})
     def error(self,i,code,msg): self.send({'jsonrpc':'2.0','id':i,'error':{'code':code,'message':msg}})
 
-    def loader(self,uri):
+    def loader(self,uri,*,check_patterns=False):
         path=path_for(uri); overrides={path_for(k):v[0] for k,v in self.docs.items()}
-        return path,ModuleLoader.for_file(path,overrides)
+        return path,ModuleLoader.for_file(path,overrides,check_patterns=check_patterns)
 
     def diagnostics(self,uri):
         source,version=self.docs[uri]; ds=[]
         try:
-            p,l=self.loader(uri)
+            p,l=self.loader(uri,check_patterns=True)
             if p.suffix=='.cat': l.cat(p)
-            elif p.suffix=='.df': l.functional(p)
+            elif p.suffix=='.df':
+                unit = l.functional(p)
+                for issue in unit.pattern_issues:
+                    ds.append({'range':range_at(source, issue['line']-1, issue['column']-1),
+                               'severity':2, 'source':'diagram', 'code':issue['kind'], 'message':issue['message']})
         except (DiagramError,OSError,ValueError,RecursionError) as exc: ds=[diagnostic(source,str(exc))]
         self.send({'jsonrpc':'2.0','method':'textDocument/publishDiagnostics',
                    'params':{'uri':uri,'version':version,'diagnostics':ds}})
@@ -115,7 +119,7 @@ class Server:
             except (DiagramError,ValueError,OSError,RecursionError): pass
         elif path.suffix=='.df':
             _,env,_,_=setup([],{})
-            names.update({n:pretty(v.type) for n,v in env.items()}); names.update({n:'keyword' for n in KW|{'import','as'}})
+            names.update({n:pretty(v.type) for n,v in env.items() if not n.startswith('#')}); names.update({n:'keyword' for n in KW|{'import','as','pub','and'}})
             try:
                 imports,_=split_imports(source)
                 for request,alias in imports:
@@ -126,7 +130,12 @@ class Server:
                             if isinstance(t, RecordType):
                                 for key, field in t.fields:
                                     export(f'{name}.{key}', field)
-                        export(alias, l.functional(p).type)
+                        unit = l.functional(p)
+                        export(alias, unit.type)
+                        for definition in unit.exports.values():
+                            names[f'{alias}::{definition.name.local}'] = f'type {definition.name}'
+                            for key, member in definition.constructors.items():
+                                names[f'{alias}::{key}'] = pretty(member.type)
                     elif p.suffix=='.cat':
                         from functional import Morphism,Plan,hom,plan_type
                         for n,d in l.cat(p).items():
@@ -141,7 +150,7 @@ class Server:
         if not 0<=line<len(lines): return []
         s=lines[line]; start=end=col; prefix=''
         # Replace the whole qualified token, not only the suffix after a dot.
-        for m in re.finditer(r'[A-Za-z_][A-Za-z_0-9.]*',s):
+        for m in re.finditer(r'[A-Za-z_][A-Za-z_0-9]*(?:(?:::|\.)[A-Za-z_0-9]*)*',s):
             a,b=utf16(s[:m.start()]),utf16(s[:m.end()])
             if a<=col<=b:
                 start,end=a,b
@@ -167,7 +176,7 @@ class Server:
         if method=='initialize' and has_id and not self.initialized and not self.shutdown:
             self.initialized=True
             self.reply(i,{'capabilities':{'textDocumentSync':{'openClose':True,'change':1,'save':True},
-                         'completionProvider':{'triggerCharacters':['.']},'hoverProvider':True},
+                         'completionProvider':{'triggerCharacters':['.',':']},'hoverProvider':True},
                          'serverInfo':{'name':'Diagram','version':LANGUAGE_VERSION}}); return
         if not self.initialized:
             if has_id: self.error(i,-32002,'server not initialized')

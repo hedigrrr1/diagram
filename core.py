@@ -17,7 +17,7 @@ from effects import (Cell, Outcome, Fragment, Footprint, EMPTY, EFFECT_OPS,
 import permissions as caps
 from scalar import decimal_text
 
-LANGUAGE_VERSION = '3.10.0-alpha1'
+LANGUAGE_VERSION = '3.10.0-alpha2'
 
 
 class DiagramError(ValueError):
@@ -215,13 +215,25 @@ class Diagram:
             type(a) is not int or type(b) is not int or a not in pos or b not in pos or pos[a] >= pos[b] for a, b in self.orders
         ): raise DiagramError('invalid effect precedence edges')
         effects = self.effects()
-        ancestors = {}
-        pred = self.predecessors()
-        for i, n in enumerate(self.nodes):
-            ancestors[n.id] = set(pred[n.id]).union(*(ancestors[p] for p in pred[n.id]))
-            for p in self.nodes[:i]:
-                if effects[p.id].conflicts(effects[n.id]) and p.id not in ancestors[n.id]:
-                    raise DiagramError(f'unordered interference between nodes {p.id} and {n.id}')
+        if any(effect.writes for effect in effects.values()):
+            # Propagate reachability through every node, but assign bits only
+            # to effectful nodes. Pure ancestry cannot participate in a conflict.
+            pred = self.predecessors()
+            reachable = {}
+            prior = []
+            for node in self.nodes:
+                mask = 0
+                for parent in pred[node.id]:
+                    mask |= reachable[parent]
+                effect = effects[node.id]
+                if effect.locations:
+                    for previous, bit in prior:
+                        if not mask & bit and effects[previous].conflicts(effect):
+                            raise DiagramError(f'unordered interference between nodes {previous} and {node.id}')
+                    bit = 1 << len(prior)
+                    prior.append((node.id, bit))
+                    mask |= bit
+                reachable[node.id] = mask
         if (type(self.inferred_orders) is not tuple or len(set(self.inferred_orders))!=len(self.inferred_orders)
                 or not set(self.inferred_orders)<=set(self.orders)
                 or any(not effects[a].conflicts(effects[b]) for a,b in self.inferred_orders)):

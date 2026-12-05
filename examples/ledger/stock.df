@@ -1,0 +1,12 @@
+import "@std/result.df" as result;
+
+pub type Movement = Receive(Int) | Ship(Int);
+pub type StockError = InvalidQuantity(Int) | Insufficient({available:Int, requested:Int});
+
+let apply available movement = match movement with
+    Receive(n) -> if n <= 0 then result::Err(InvalidQuantity(n))
+                  else result::Ok(available+n)
+  | Ship(n) -> if n <= 0 then result::Err(InvalidQuantity(n))
+               else if n > available then result::Err(Insufficient({available, requested=n}))
+               else result::Ok(available-n)
+end in {apply}

@@ -4,7 +4,7 @@ Imports are source-level bindings, not host Python imports. A loader represents
 one compilation session; a fresh loader sees edits to the source tree.
 """
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from hashlib import sha256
 import json
@@ -12,7 +12,8 @@ import re
 from core import DiagramError, TYPES
 from syntax import compile_source
 from functional import (Parser, Infer, Scheme, Var, Ty, free, setup, Evaluator,
-                        Morphism, Plan, KW, pretty, map_children, children, RecordType)
+                        Morphism, Plan, KW, pretty, map_children, children, RecordType,
+                        NominalName, Constructor, PublicType, arrow)
 
 STDLIB = Path(__file__).resolve().parent / 'stdlib'
 MANIFEST = 'diagram.json'
@@ -115,10 +116,10 @@ def fresh_type(inf,t):
 
 
 def public_type(t):
-    # Imported expressions cannot export nominal ADTs: their constructors are local.
     if isinstance(t,Var): return True
     if isinstance(t, RecordType): return all(map(public_type, children(t)))
-    return t.name in (TYPES | {'Unit','Pair','Hom','Plan','->','#list'}) and all(map(public_type,t.args))
+    visible = isinstance(t.name, NominalName) or t.name in (TYPES | {'Unit','Pair','Hom','Plan','->','#list'})
+    return visible and all(map(public_type, t.args))
 
 
 @dataclass
@@ -127,6 +128,11 @@ class Unit:
     expr: tuple
     values: dict
     dependencies: dict
+    exports: dict = field(default_factory=dict)
+    catalog: dict = field(default_factory=dict)
+    revision: str | None = None
+    pattern_issues: tuple = ()
+    plan_info: object = None
 
     def evaluate(self,evaluator,cache):
         key=id(self)
@@ -136,17 +142,47 @@ class Unit:
         return cache[key]
 
 
-def prepare(source,diagrams=None,bindings=None,dependencies=None):
+def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
+            module_name='<expression>', revision=None, interfaces=None, check_patterns=False):
     """Type-check without evaluating imported expressions or bindings."""
-    ds,e=Parser(source).parse()
-    inf,env,vals,ctors=setup(ds,diagrams or {})
+    parser = Parser(source)
+    ds, e = parser.parse()
+    identity = revision if revision is not None else object()
+    public_names = {n: NominalName(identity, module_name, n) for n in parser.public_types}
+    interfaces = {**(interfaces or {}), **{n: u.exports for n, u in (dependencies or {}).items()}}
+    inf, env, vals, ctors = setup(ds, diagrams or {}, public_names=public_names, interfaces=interfaces)
+    exports = {}
+    catalog = {key: definition for dep in (dependencies or {}).values()
+               for key, definition in dep.catalog.items()}
+    for definitions in interfaces.values():
+        catalog.update((d.name, d) for d in definitions.values())
+    for name, params, variants in ds:
+        if name in public_names:
+            members = {}
+            for label, fields in variants:
+                t = env[label].type
+                if not public_type(t):
+                    raise DiagramError(f'public constructor {label} exposes a private nominal type')
+                members[label] = Constructor(vals['#ctor:' + label], t, len(fields))
+            definition = PublicType(public_names[name], len(params), members)
+            exports[name] = definition
+            catalog[definition.name] = definition
     for n,(t,v) in (bindings or {}).items():
         if n in env: raise DiagramError(f'duplicate imported name {n}')
-        t=fresh_type(inf,t); env[n]=Scheme(frozenset(free(t)),t); vals[n]=v
+        t=fresh_type(inf,t); env[n]=Scheme(frozenset(free(t)),t,v.footprint() if isinstance(v, Plan) else None); vals[n]=v
     for n,u in (dependencies or {}).items():
         if n in env: raise DiagramError(f'duplicate imported name {n}')
-        t=fresh_type(inf,u.type); env[n]=Scheme(frozenset(free(t)),t)
-    return Unit(inf.apply(inf.infer(e,env,ctors)),e,vals,dict(dependencies or {}))
+        t=fresh_type(inf,u.type); env[n]=Scheme(frozenset(free(t)),t,u.plan_info)
+    inferred = inf.apply(inf.infer(e, env, ctors))
+    issues = []
+    if check_patterns:
+        from pattern_coverage import diagnostics
+        for offset, kind, message in diagnostics(inf, ctors, parser):
+            line = source.count('\n', 0, offset) + 1
+            column = offset - source.rfind('\n', 0, offset)
+            issues.append({'module': module_name, 'line': line, 'column': column,
+                           'kind': kind, 'message': message})
+    return Unit(inferred, e, vals, dict(dependencies or {}), exports, catalog, revision, tuple(issues), inf.plan_info.get(id(e)))
 
 
 def with_arguments(unit, args):
@@ -154,8 +190,43 @@ def with_arguments(unit, args):
     if type(args) is not list:
         raise DiagramError('--args requires a JSON array of positional arguments')
 
+    constructor_env = {}
+    constructor_values = {}
+    constructor_ids = {}
+
+    def variant(x, expected):
+        if (type(x) is not dict or x.keys() != {'constructor', 'fields'} or
+                type(x['constructor']) is not str or type(x['fields']) is not list):
+            raise DiagramError(f'{pretty(expected)} needs a constructor and an array of fields')
+        definition = unit.catalog[expected.name]
+        label = x['constructor']
+        member = definition.constructors.get(label.rsplit('::', 1)[-1])
+        if member is None or label not in (member.tag.local, str(member.tag)):
+            raise DiagramError(f'unknown constructor {label} for {pretty(expected)}')
+        if len(x['fields']) != member.arity:
+            raise DiagramError(f'{label} needs {member.arity} fields')
+        if member.tag not in constructor_ids:
+            name = f'#variant{len(constructor_ids)}'
+            constructor_ids[member.tag] = name
+            t = fresh_type(inf, member.type)
+            constructor_env[name] = Scheme(frozenset(free(t)), t)
+            constructor_values[name] = member.value()
+        name = constructor_ids[member.tag]
+        typ = inf.instance(constructor_env[name])
+        params = []
+        for _ in x['fields']:
+            param, typ = typ.args
+            params.append(param)
+        inf.unify(typ, expected)
+        expr = ('var', name)
+        for field, param in zip(x['fields'], params):
+            expr = ('app', expr, literal(field, param))
+        return expr
+
     def literal(x, expected):
         expected = inf.apply(expected)
+        if isinstance(expected, Ty) and expected.name in unit.catalog:
+            return variant(x, expected)
         if x is None or type(x) in (bool, int, str):
             return ('lit', x)
         if type(x) is list:
@@ -173,7 +244,6 @@ def with_arguments(unit, args):
                                     for k, v in x.items()))
         raise DiagramError('argument must be Int, Bool, Text, null, an array, or a record')
 
-    from functional import arrow
     inf = Infer()
     t = fresh_type(inf, unit.type)
     expr = ('var', '#entry')
@@ -182,12 +252,12 @@ def with_arguments(unit, args):
         try:
             inf.unify(t, arrow(param, result))
             arg = literal(value, param)
-            inf.unify(param, inf.infer(arg, {}, {}))
+            inf.unify(param, inf.infer(arg, constructor_env, {}))
         except DiagramError as exc:
             raise DiagramError(f'argument {index}: {exc}') from exc
         expr = ('app', expr, arg)
         t = result
-    return Unit(inf.apply(t), expr, {}, {'#entry': unit})
+    return Unit(inf.apply(t), expr, constructor_values, {'#entry': unit}, catalog=unit.catalog)
 
 
 def evaluate(unit, fuel=100000, *, engine='interpreter'):
@@ -202,13 +272,15 @@ def evaluate(unit, fuel=100000, *, engine='interpreter'):
 
 
 class ModuleLoader:
-    def __init__(self,root,overrides=None):
+    def __init__(self,root,overrides=None,*,check_patterns=False):
+        self.check_patterns = check_patterns
         self.root=Path(root).resolve(); self.manifest=read_manifest(self.root)
         self.overrides={Path(k).resolve():v for k,v in (overrides or {}).items()}
         self.cats={}; self.units={}; self.active=[]
 
     @classmethod
-    def for_file(cls,file,overrides=None): return cls(project_root(file),overrides)
+    def for_file(cls,file,overrides=None,*,check_patterns=False):
+        return cls(project_root(file),overrides,check_patterns=check_patterns)
 
     def _source(self,path):
         if path in self.overrides: source=self.overrides[path]
@@ -281,7 +353,14 @@ class ModuleLoader:
                     if not public_type(u.type): raise DiagramError(f'{target.name}: cannot export a nominal algebraic type')
                     units[alias]=u
                 else: raise DiagramError('expected .cat or .df module')
-            u=prepare(source,ds,dependencies=units)
+            # A second import of the same snapshot agrees across loaders. A
+            # changed defining module or functional dependency is a new revision.
+            snapshot = [str(path), source, [(n, dep.revision) for n, dep in units.items()]]
+            revision = sha256(json.dumps(snapshot).encode()).hexdigest()
+            display = ('@std/' + path.relative_to(STDLIB).as_posix() if path.is_relative_to(STDLIB)
+                       else path.relative_to(self.root).as_posix())
+            u = prepare(source, ds, dependencies=units, module_name=display, revision=revision,
+                        check_patterns=self.check_patterns)
             if not diagrams: self.units[path]=u
             return u
         except (DiagramError,OSError,ValueError) as exc:
