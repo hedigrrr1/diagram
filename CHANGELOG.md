@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha19
+
+- Add a Diagram-authored scalar arithmetic folding kernel, compiled to a standalone executable and invoked by `flow-native-build` for eligible constant operations.
+- Keep Python as the reference parser, checker and IR traversal; preserve register indices and leave overflow and division by zero for runtime errors.
+- Bound kernel invocations and provide `--no-diagram-fold` to compare builds without the Diagram pass.
+
 ## 3.10.0-alpha18
 
 - Add `flow-native-build` to compile checked `Int`/`Bool` flow programs to standalone host executables through generated C and a trusted host C compiler.

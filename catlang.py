@@ -176,6 +176,7 @@ def main(argv=None):
     a.add_argument('source'); a.add_argument('output')
     a.add_argument('--name',help='definition to compile from a .cat source')
     a.add_argument('--cc',help='trusted C compiler executable')
+    a.add_argument('--no-diagram-fold',action='store_true',help='disable Diagram-authored constant folding')
     a=subs.add_parser('rewrite-search',help='bounded search using independently checked user rules')
     a.add_argument('source'); a.add_argument('name'); a.add_argument('rules')
     a.add_argument('--rule-source',help='optional separate .cat file containing rule diagrams')
@@ -508,6 +509,9 @@ def main(argv=None):
             else:
                 from flow_ir import Program
                 program=Program.loads(DiskPath(args.source).read_bytes())
+            if not args.no_diagram_fold:
+                from flow_diagram_fold import fold
+                program=fold(program,args.cc)
             print(build_executable(program,args.output,args.cc))
             return 0
         if args.command in ('flow-check','flow-run'):

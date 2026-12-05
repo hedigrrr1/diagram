@@ -16,6 +16,8 @@ python3.12 catlang.py flow-native-build examples/flow-multi.df /tmp/diagram-sum
 The second command runs directly as machine code, without Python. This path
 supports branches and recursion with explicit 64-bit overflow and fuel errors.
 See the [standalone flow guide](ALPHA18_NATIVE.md) for the exact scope.
+The [compiler bootstrap guide](ALPHA19_BOOTSTRAP.md) describes the first
+Diagram-authored pass used during a native build.
 
 ## Portable register bytecode
 
