@@ -1,0 +1,245 @@
+"""File modules and deterministic local dependency resolution.
+
+Imports are source-level bindings, not host Python imports. A loader represents
+one compilation session; a fresh loader sees edits to the source tree.
+"""
+from __future__ import annotations
+from dataclasses import dataclass
+from pathlib import Path
+from hashlib import sha256
+import json
+import re
+from core import DiagramError, TYPES
+from syntax import compile_source
+from functional import (Parser, Infer, Scheme, Var, Ty, free, setup, Evaluator,
+                        Morphism, Plan, KW, pretty)
+
+STDLIB = Path(__file__).resolve().parent / 'stdlib'
+MANIFEST = 'diagram.json'
+LOCK = 'diagram.lock.json'
+NAME = re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
+SKIP = re.compile(r'(?:\s+|//[^\n]*|#[^\n]*)*')
+IMPORT = re.compile(r'import\s+("(?:[^"\\\n]|\\.)*")\s+as\s+([A-Za-z_][A-Za-z_0-9]*)\s*;')
+MAX_SOURCE = 2_000_000
+
+
+def split_imports(source):
+    """Read a prefix of import declarations, retaining original line offsets."""
+    pos = 0; imports = []; aliases = set()
+    while True:
+        start = SKIP.match(source, pos).end()
+        if not re.match(r'import\b', source[start:]): break
+        m = IMPORT.match(source, start)
+        if not m: raise DiagramError(f'{source.count(chr(10),0,start)+1}:1: expected import "path" as name;')
+        path, alias = json.loads(m[1]), m[2]
+        if alias in aliases or alias in KW or alias in {'import','as','def','diagram','return'}:
+            raise DiagramError(f'duplicate or reserved import alias {alias}')
+        if not path or '\x00' in path or '\\' in path: raise DiagramError('invalid module path')
+        aliases.add(alias); imports.append((path, alias)); pos = m.end()
+    prefix = ''.join('\n' if c=='\n' else ' ' for c in source[:pos])
+    return tuple(imports), prefix + source[pos:]
+
+
+def inside(path, root):
+    path = Path(path).resolve(); root = Path(root).resolve()
+    if not path.is_relative_to(root): raise DiagramError(f'path escapes module root: {path}')
+    return path
+
+
+def project_root(source):
+    p = Path(source).resolve().parent
+    return next((r for r in (p,*p.parents) if (r/MANIFEST).is_file()), p)
+
+
+def read_manifest(root):
+    root = Path(root).resolve(); f = root/MANIFEST
+    if not f.exists(): return {'name':root.name,'dependencies':{}}
+    d = json.loads(f.read_text(encoding='utf-8'))
+    if (not isinstance(d,dict) or set(d)-{'name','dependencies'} or
+            not isinstance(d.get('name'),str) or not NAME.fullmatch(d['name']) or
+            not isinstance(d.get('dependencies',{}),dict)):
+        raise DiagramError('invalid project manifest: expected name and local dependencies')
+    for name,p in d.get('dependencies',{}).items():
+        if not NAME.fullmatch(name) or not isinstance(p,str) or not p or Path(p).is_absolute():
+            raise DiagramError('invalid local dependency')
+        base=inside(root/p,root)
+        if base==root or not base.is_dir(): raise DiagramError(f'dependency {name} must be a project subdirectory')
+        if (root/p).is_symlink(): raise DiagramError(f'dependency {name} cannot be a symlink')
+    return {'name':d['name'],'dependencies':d.get('dependencies',{})}
+
+
+def lock_data(root):
+    root=Path(root).resolve(); manifest=read_manifest(root); deps={}
+    for name,relative in sorted(manifest['dependencies'].items()):
+        base=inside(root/relative,root); files={}
+        for path in sorted(base.rglob('*')):
+            if path.is_symlink(): raise DiagramError(f'symlink in dependency {name}: {path.relative_to(base)}')
+            if path.is_file() and (path.suffix in ('.cat','.df') or path.name==MANIFEST):
+                files[path.relative_to(base).as_posix()]=sha256(path.read_bytes()).hexdigest()
+        deps[name]={'path':Path(relative).as_posix(),'files':files}
+    return {'format':1,'project':manifest['name'],'dependencies':deps}
+
+
+def write_lock(root):
+    root=Path(root).resolve()
+    if not (root/MANIFEST).is_file(): raise DiagramError('no diagram.json in project root')
+    data=lock_data(root)
+    (root/LOCK).write_text(json.dumps(data,indent=2,sort_keys=True)+'\n',encoding='utf-8')
+    return data
+
+
+def verify_lock(root):
+    root=Path(root).resolve()
+    if not (root/MANIFEST).is_file(): raise DiagramError('no diagram.json in project root')
+    if not (root/LOCK).is_file(): raise DiagramError('missing diagram.lock.json; run project-lock')
+    if json.loads((root/LOCK).read_text(encoding='utf-8')) != lock_data(root):
+        raise DiagramError('local dependencies changed; inspect and regenerate the lock')
+    return True
+
+
+def init_project(root,name):
+    root=Path(root).resolve()
+    if not NAME.fullmatch(name): raise DiagramError('project name must be an identifier')
+    root.mkdir(parents=True,exist_ok=True)
+    with (root/MANIFEST).open('x',encoding='utf-8') as f:
+        json.dump({'name':name,'dependencies':{}},f,indent=2); f.write('\n')
+    return root/MANIFEST
+
+
+def fresh_type(inf,t):
+    """Rename all free variables of an independently inferred closed scheme."""
+    m={v:inf.fresh() for v in sorted(free(t))}
+    def go(x):
+        return m[x.id] if isinstance(x,Var) else Ty(x.name,tuple(go(y) for y in x.args))
+    return go(t)
+
+
+def public_type(t):
+    # Imported expressions cannot export nominal ADTs: their constructors are local.
+    if isinstance(t,Var): return True
+    return t.name in (TYPES | {'Unit','Pair','Hom','Plan','->'}) and all(map(public_type,t.args))
+
+
+@dataclass
+class Unit:
+    type: object
+    expr: tuple
+    values: dict
+    dependencies: dict
+
+    def evaluate(self,evaluator,cache):
+        key=id(self)
+        if key not in cache:
+            vals={**self.values,**{n:u.evaluate(evaluator,cache) for n,u in self.dependencies.items()}}
+            cache[key]=evaluator.eval(self.expr,vals)
+        return cache[key]
+
+
+def prepare(source,diagrams=None,bindings=None,dependencies=None):
+    """Type-check without evaluating imported expressions or bindings."""
+    ds,e=Parser(source).parse()
+    inf,env,vals,ctors=setup(ds,diagrams or {})
+    for n,(t,v) in (bindings or {}).items():
+        if n in env: raise DiagramError(f'duplicate imported name {n}')
+        t=fresh_type(inf,t); env[n]=Scheme(frozenset(free(t)),t); vals[n]=v
+    for n,u in (dependencies or {}).items():
+        if n in env: raise DiagramError(f'duplicate imported name {n}')
+        t=fresh_type(inf,u.type); env[n]=Scheme(frozenset(free(t)),t)
+    return Unit(inf.apply(inf.infer(e,env,ctors)),e,vals,dict(dependencies or {}))
+
+
+def evaluate(unit,fuel=100000):
+    if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
+    try: return unit.evaluate(Evaluator(fuel),{})
+    except RecursionError as exc: raise DiagramError('non-tail recursion exceeded host stack') from exc
+
+
+class ModuleLoader:
+    def __init__(self,root,overrides=None):
+        self.root=Path(root).resolve(); self.manifest=read_manifest(self.root)
+        self.overrides={Path(k).resolve():v for k,v in (overrides or {}).items()}
+        self.cats={}; self.units={}; self.active=[]
+
+    @classmethod
+    def for_file(cls,file,overrides=None): return cls(project_root(file),overrides)
+
+    def _source(self,path):
+        if path in self.overrides: source=self.overrides[path]
+        else:
+            with path.open('rb') as f: raw=f.read(MAX_SOURCE+1)
+            if len(raw)>MAX_SOURCE: raise DiagramError(f'module too large: {path}')
+            source=raw.decode('utf-8')
+        if len(source)>MAX_SOURCE: raise DiagramError(f'module too large: {path}')
+        return source
+
+    def _path(self,path):
+        p=Path(path).resolve()
+        return inside(p, STDLIB if p.is_relative_to(STDLIB) else self.root)
+
+    def resolve(self,source,request):
+        if request.startswith('@std/'):
+            return inside(STDLIB/request[5:],STDLIB)
+        if request.startswith('@pkg/'):
+            parts=request.split('/',2)
+            if len(parts)!=3 or parts[1] not in self.manifest['dependencies']:
+                raise DiagramError(f'unknown local dependency {request}')
+            base=inside(self.root/self.manifest['dependencies'][parts[1]],self.root)
+            return inside(base/parts[2],base)
+        if Path(request).is_absolute() or request.startswith('@'): raise DiagramError('imports must use relative paths or @std/ or @pkg/')
+        base=STDLIB if source.is_relative_to(STDLIB) else self.root
+        if base==self.root:
+            roots=[inside(self.root/p,self.root) for p in self.manifest['dependencies'].values()]
+            matches=[p for p in roots if source.is_relative_to(p)]
+            if matches: base=max(matches,key=lambda p:len(p.parts))
+        return inside(source.parent/request,base)
+
+    def _enter(self,path):
+        if path in self.active:
+            raise DiagramError('module cycle: '+' -> '.join(p.name for p in (*self.active,path)))
+        if len(self.active)>=100: raise DiagramError('module depth limit exceeded')
+        self.active.append(path)
+
+    def cat(self,file):
+        path=self._path(file)
+        if path.suffix!='.cat': raise DiagramError('diagram import requires a .cat module')
+        if path in self.cats: return self.cats[path].copy()
+        self._enter(path)
+        try:
+            imports,source=split_imports(self._source(path)); env={}
+            for request,alias in imports:
+                for n,d in self.cat(self.resolve(path,request)).items(): env[f'{alias}.{n}']=d
+            result=compile_source(source,env); self.cats[path]=result
+            return result.copy()
+        except (DiagramError,OSError,ValueError) as exc:
+            raise DiagramError(f'{path.name}: {exc}') from exc
+        finally: self.active.pop()
+
+    def functional(self,file,diagrams=None):
+        path=self._path(file)
+        if path.suffix!='.df': raise DiagramError('functional import requires a .df module')
+        if not diagrams and path in self.units: return self.units[path]
+        self._enter(path)
+        try:
+            imports,source=split_imports(self._source(path)); ds=dict(diagrams or {}); units={}
+            for request,alias in imports:
+                target=self.resolve(path,request)
+                if target.suffix=='.cat':
+                    for n,d in self.cat(target).items():
+                        name=f'{alias}.{n}'
+                        if name in ds: raise DiagramError(f'duplicate imported name {name}')
+                        try: ds[name]=Morphism.import_diagram(d)
+                        except DiagramError: ds[name]=Plan.import_diagram(d)
+                elif target.suffix=='.df':
+                    u=self.functional(target)
+                    if not public_type(u.type): raise DiagramError(f'{target.name}: cannot export a nominal algebraic type')
+                    units[alias]=u
+                else: raise DiagramError('expected .cat or .df module')
+            u=prepare(source,ds,dependencies=units)
+            if not diagrams: self.units[path]=u
+            return u
+        except (DiagramError,OSError,ValueError) as exc:
+            raise DiagramError(f'{path.name}: {exc}') from exc
+        finally: self.active.pop()
+
+
+def compile_file(file): return ModuleLoader.for_file(file).cat(file)

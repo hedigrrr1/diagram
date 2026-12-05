@@ -1,0 +1,10 @@
+import "@std/math.cat" as math;
+import "@std/text.cat" as text;
+
+diagram process = math.square ** text.twice;
+
+def scaled(x: Int, y: Int) -> Int {
+    let a = math.sum_squares(x,y);
+    let b = double(a);
+    return b;
+}

@@ -31,3 +31,10 @@ Thumbs.db
 /path-proof.json
 /theory-map-proof.json
 /involution-proof.json
+
+# Local native/bytecode artifacts
+/program.bc.json
+/kernel.c
+/native-host
+*.so
+*.dylib

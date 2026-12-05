@@ -401,3 +401,11 @@ print(m.run(), m.world)
 This is a trusted host interface, not a secure capability serialization
 format. The complete ledger for the input world must be present even if some
 rights are passed through unchanged. See [V04_SEMANTICS.md](V04_SEMANTICS.md).
+
+
+## Portable bytecode and native execution (0.8)
+
+The earlier `vm` command still works. The new versioned bytecode format can be
+exported and validated independently, and pure integer/Boolean diagrams can
+be compiled to C and executed through the native ABI. See the
+[backend guide](NATIVE.md) and [semantics](V08_SEMANTICS.md).

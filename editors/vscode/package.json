@@ -1,0 +1,19 @@
+{
+  "name": "diagram-language",
+  "displayName": "Diagram Language",
+  "description": "Syntax highlighting for Diagram source files.",
+  "version": "0.9.0",
+  "publisher": "mrb-eel",
+  "engines": {"vscode": "^1.80.0"},
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {"id": "diagram-cat", "aliases": ["Diagram"], "extensions": [".cat"], "configuration": "./language-configuration.json"},
+      {"id": "diagram-df", "aliases": ["Diagram Functional"], "extensions": [".df"], "configuration": "./functional-configuration.json"}
+    ],
+    "grammars": [
+      {"language": "diagram-cat", "scopeName": "source.diagram", "path": "./syntaxes/diagram.tmLanguage.json"},
+      {"language": "diagram-df", "scopeName": "source.diagram.functional", "path": "./syntaxes/functional.tmLanguage.json"}
+    ]
+  }
+}

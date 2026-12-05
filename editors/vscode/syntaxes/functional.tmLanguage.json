@@ -1,0 +1,45 @@
+{
+  "name": "Diagram Functional",
+  "scopeName": "source.diagram.functional",
+  "patterns": [
+    {
+      "name": "comment.line",
+      "match": "//.*$"
+    },
+    {
+      "name": "string.quoted.double",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "keyword.control",
+      "match": "\\b(?:import|as|type|let|rec|in|fun|if|then|else|match|with|end)\\b"
+    },
+    {
+      "name": "constant.language.boolean",
+      "match": "\\b(?:true|false)\\b"
+    },
+    {
+      "name": "constant.numeric.integer",
+      "match": "\\b[0-9]+\\b"
+    },
+    {
+      "name": "entity.name.type",
+      "match": "\\b[A-Z][A-Za-z_0-9]*\\b"
+    },
+    {
+      "name": "keyword.operator",
+      "match": ">>|\\*\\*|->|==|[+*=\\-|]"
+    },
+    {
+      "name": "entity.name.function",
+      "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*(?=\\s*\\()"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+import "@std/twice.df" as twice;
+import "@std/id.df" as id;
+import "@std/math.cat" as math;
+import "pipeline.cat" as local;
+
+let repeated = compose(math.square,math.square) in
+let a = twice(fun x -> x+1, 3) in
+((id(a),id(true)), (run(repeated,2),run(local.process,(3,"ab"))))

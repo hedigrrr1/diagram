@@ -1,0 +1,96 @@
+{
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "machine": "x86_64",
+  "python": "3.13.5",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "iterations": 100,
+  "repeats": 3,
+  "workloads": [
+    {
+      "workload": "pipeline",
+      "nodes": 8,
+      "args": [
+        2,
+        3,
+        4,
+        true
+      ],
+      "result": [
+        28,
+        true
+      ],
+      "setup_ms": {
+        "graph_to_bytecode": 4.588,
+        "prepare_vm": 0.02,
+        "compile_and_load_native": 35.027
+      },
+      "timings": {
+        "reference_machine": {
+          "median_ns_per_call": 480932.3,
+          "samples_ns_per_call": [
+            480932.3,
+            455737.7,
+            535393.2
+          ]
+        },
+        "prepared_bytecode": {
+          "median_ns_per_call": 7295.3,
+          "samples_ns_per_call": [
+            7588.3,
+            7295.3,
+            6648.8
+          ]
+        },
+        "compiled_native": {
+          "median_ns_per_call": 3287.9,
+          "samples_ns_per_call": [
+            3485.6,
+            3268.8,
+            3287.9
+          ]
+        }
+      }
+    },
+    {
+      "workload": "alternating",
+      "nodes": 40,
+      "args": [
+        11
+      ],
+      "result": [
+        11
+      ],
+      "setup_ms": {
+        "graph_to_bytecode": 8.185,
+        "prepare_vm": 0.052,
+        "compile_and_load_native": 44.948
+      },
+      "timings": {
+        "reference_machine": {
+          "median_ns_per_call": 3170028.2,
+          "samples_ns_per_call": [
+            3170028.2,
+            3278500.8,
+            3005078.2
+          ]
+        },
+        "prepared_bytecode": {
+          "median_ns_per_call": 25297.3,
+          "samples_ns_per_call": [
+            25297.3,
+            24601.0,
+            28838.8
+          ]
+        },
+        "compiled_native": {
+          "median_ns_per_call": 2319.9,
+          "samples_ns_per_call": [
+            2319.9,
+            2300.3,
+            3328.0
+          ]
+        }
+      }
+    }
+  ]
+}

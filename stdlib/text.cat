@@ -1,0 +1,11 @@
+def twice(s: Text) -> Text {
+    let (a,b) = copy(s);
+    let y = concat(a,b);
+    return y;
+}
+
+def measure(s: Text) -> (Text,Int) {
+    let (a,b) = copy(s);
+    let n = length(b);
+    return a,n;
+}

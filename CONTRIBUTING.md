@@ -12,4 +12,6 @@ Add regression tests for bugs and new language constructs. Keep example programs
 
 Keep the pure functional fragment separate from resource-bearing values until a sound permission discipline supports their use together. In particular, do not admit a new independent composition merely because its data wires are disjoint.
 
+When changing imports or the language server, preserve the separation between type checking and evaluation. Run `python3 catlang.py project-verify` to check the local dependency lock.
+
 See [the roadmap](docs/ROADMAP_STATUS.md) for the current development scope.

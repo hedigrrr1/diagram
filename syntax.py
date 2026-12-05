@@ -13,7 +13,7 @@ class Token:
     col: int
 
 
-LEX = re.compile(r'(?P<space>\s+)|(?P<comment>//[^\n]*|\#[^\n]*)|(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<int>-?[0-9]+)|(?P<word>[A-Za-z_][A-Za-z_0-9]*)|(?P<symbol>->|>>|\*\*|[(){}:,;=])')
+LEX = re.compile(r'(?P<space>\s+)|(?P<comment>//[^\n]*|\#[^\n]*)|(?P<string>"(?:[^"\\\n]|\\.)*")|(?P<int>-?[0-9]+)|(?P<word>[A-Za-z_][A-Za-z_0-9]*)|(?P<symbol>->|>>|\*\*|[(){}:.,;=])')
 IDENT = re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
 RESERVED = {'def', 'diagram', 'let', 'return', 'true', 'false'}
 
@@ -86,8 +86,14 @@ class Parser:
             result = self.sequence(self.name, ')'); self.expect(end); return result
         return self.sequence(self.name, end)
 
+    def reference(self):
+        n = self.name()
+        while self.accept('.'):
+            n += '.' + self.name()
+        return n
+
     def call(self):
-        op = self.name(); self.expect('(')
+        op = self.reference(); self.expect('(')
         return op, self.sequence(self.name, ')')
 
     def rhs(self):
@@ -126,7 +132,7 @@ class Parser:
     def atom(self):
         if self.accept('('):
             expr = self.composition(); self.expect(')'); return expr
-        return ('ref', self.name())
+        return ('ref', self.reference())
 
     def tensor(self):
         expr = self.atom()
@@ -152,12 +158,16 @@ class Parser:
         return declarations
 
 
-def compile_source(source):
+def compile_source(source, imports=None):
+    imports = dict(imports or {})
     declarations = Parser(source).parse()
+    if set(imports) & (set(declarations) | set(PRIMITIVES) | set(GENERIC)):
+        raise DiagramError('import conflicts with a local definition or primitive')
     compiled = {}
     visiting = set()
 
     def resolve(name):
+        if name in imports: return imports[name]
         if name in compiled: return compiled[name]
         if name not in declarations: raise DiagramError(f'unknown definition {name}')
         if name in visiting: raise DiagramError(f'recursive diagram {name}; recursion is not supported')

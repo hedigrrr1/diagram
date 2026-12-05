@@ -126,7 +126,7 @@ def pretty(t):
     return go(t)
 
 
-TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|->|==|[()<>:,;=|+*\-]')
+TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|->|==|[()<>:.,;=|+*\-]')
 ID=re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
 KW=set('type let rec in fun if then else match with end true false'.split())
 class Parser:
@@ -211,7 +211,9 @@ class Parser:
         if self.take('-'): return ('app',('var','neg'),self.atom())
         if t.isdigit() or t.startswith('"') or t in ('true','false'):
             self.i+=1; return ('lit',json.loads(t) if not t.isdigit() else int(t))
-        return ('var',self.name())
+        n=self.name()
+        while self.take('.'): n+='.'+self.name()
+        return ('var',n)
     def pattern(self):
         if self.take('_'): return ('wild',)
         if self.take('('):

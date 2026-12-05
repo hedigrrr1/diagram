@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0
+
+- Added file modules, qualified diagram references, polymorphic functional imports and a bundled standard library.
+- Added local dependency manifests, SHA-256 lock generation and verification, and cycle and path-boundary checks.
+- Added an interactive functional REPL and branching graph debugger.
+- Added a stdio language server with diagnostics, completion, hover and unsaved-buffer dependency checking; included Neovim configuration and a VS Code syntax-highlighting extension.
+- Added module semantics, usage examples and ecosystem regression tests.
+
+## 0.8.0
+
+- Added a versioned portable scalar bytecode format, an independent typed register validator and a reusable direct interpreter.
+- Added C code generation for pure integer and Boolean diagrams, checked 64-bit arithmetic, exact VM fallback and strict overflow errors.
+- Added a fixed native ABI, ahead-of-time shared-library compilation, trusted artifact loading with bytecode fingerprint checking and a C host example.
+- Added differential tests, malformed-input and overflow regression tests, reproducible scalar microbenchmarks and backend documentation.
+- Added a macOS CI job and corrected the command-line version string.
+
 ## 0.7.0
 
 - Added immutable typed category presentations, contextual path proofs, bounded proof search and a separate replay checker.

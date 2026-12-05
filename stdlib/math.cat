@@ -1,0 +1,26 @@
+# Exact integer operations.
+def square(x: Int) -> Int {
+    let (a,b) = copy(x);
+    let y = mul(a,b);
+    return y;
+}
+
+def cube(x: Int) -> Int {
+    let (a,b) = copy(x);
+    let c = square(a);
+    let y = mul(c,b);
+    return y;
+}
+
+def negate(x: Int) -> Int {
+    let n = -1;
+    let y = mul(x,n);
+    return y;
+}
+
+def sum_squares(x: Int, y: Int) -> Int {
+    let a = square(x);
+    let b = square(y);
+    let z = add(a,b);
+    return z;
+}

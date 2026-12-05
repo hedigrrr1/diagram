@@ -7,7 +7,7 @@ import json
 from pathlib import Path as DiskPath
 import sys
 from core import DiagramError, Permit, Path, File, Machine, optimize
-from syntax import compile_source
+from modules import compile_file, ModuleLoader, split_imports
 from effects import Cell, Outcome, Fragment
 from permissions import Rights, Authority
 
@@ -85,7 +85,7 @@ def snapshot(m):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
-    p.add_argument('--version', action='version', version='diagram-language 0.6.0')
+    p.add_argument('--version', action='version', version='diagram-language 0.9.0')
     subs = p.add_subparsers(dest='command', required=True)
     for cmd in ('list', 'check', 'inspect', 'cost', 'dot', 'deps', 'effects', 'symbolic', 'rewrite', 'run', 'debug'):
         a = subs.add_parser(cmd)
@@ -119,6 +119,15 @@ def main(argv=None):
         if cmd in ('vm','cert-run'): a.add_argument('--args',default='[]')
         if cmd=='plan': a.add_argument('--workers',type=int,default=4)
         if cmd=='cert-run': a.add_argument('--backend',choices=['serial','process'],default='serial')
+    for cmd in ('bytecode-export','native-c','native-build','native-run'):
+        a=subs.add_parser(cmd); a.add_argument('source'); a.add_argument('name')
+        if cmd=='native-run':
+            a.add_argument('--args',default='[]'); a.add_argument('--strict',action='store_true'); a.add_argument('--cc')
+            a.add_argument('--trusted-library',help='load a locally trusted AOT library; not a sandbox')
+        if cmd=='native-build': a.add_argument('output'); a.add_argument('--cc')
+    for cmd in ('bytecode-check','bytecode-run'):
+        a=subs.add_parser(cmd); a.add_argument('source')
+        if cmd=='bytecode-run': a.add_argument('--args',default='[]')
     a=subs.add_parser('rewrite-search',help='bounded search using independently checked user rules')
     a.add_argument('source'); a.add_argument('name'); a.add_argument('rules')
     a.add_argument('--rule-source',help='optional separate .cat file containing rule diagrams')
@@ -155,8 +164,40 @@ def main(argv=None):
     a.add_argument('--seed',type=int,default=0); a.add_argument('--max-steps',type=int)
     a.add_argument('--undo',type=int); a.add_argument('--cascade',action='store_true'); a.add_argument('--rerun',action='store_true')
     a.add_argument('--trace',action='store_true'); a.add_argument('--explore',type=int,help='enumerate schedules up to this prefix limit')
+    a=subs.add_parser('debugger',help='interactive branching logical debugger'); a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--world',default='{"cells":{},"capacity":0}'); a.add_argument('--vfs')
+    a=subs.add_parser('repl',help='interactive functional frontend'); a.add_argument('--fuel',type=int,default=100000)
+    a=subs.add_parser('lsp',help='language server over stdio')
+    a=subs.add_parser('project-init',help='create a local project manifest'); a.add_argument('directory'); a.add_argument('name')
+    for cmd in ('project-lock','project-verify'):
+        a=subs.add_parser(cmd); a.add_argument('directory',nargs='?',default='.')
     args = p.parse_args(argv)
     try:
+        if args.command=='debugger':
+            from debugger import interact
+            ds=compile_file(args.source)
+            if args.name not in ds: raise DiagramError(f'unknown definition {args.name}')
+            d=ds[args.name]
+            vfs=json.loads(DiskPath(args.vfs).read_text(encoding='utf-8')) if args.vfs else {}
+            if not isinstance(vfs,dict) or not all(isinstance(k,str) and isinstance(v,str) for k,v in vfs.items()): raise DiagramError('VFS must map paths to strings')
+            return interact(d,load_inputs(d,args.args,vfs),load_world(args.world))
+        if args.command=='repl':
+            from repl import run_repl
+            return run_repl(args.fuel)
+        if args.command=='lsp':
+            from language_server import serve
+            return serve()
+        if args.command.startswith('project-'):
+            from modules import init_project, write_lock, verify_lock
+            if args.command=='project-init': print(init_project(args.directory,args.name))
+            elif args.command=='project-lock': show(write_lock(args.directory))
+            else: show({'verified':verify_lock(args.directory)})
+            return 0
+        if args.command in ('bytecode-check','bytecode-run'):
+            from bytecode import Bytecode, MAX_BYTES
+            with DiskPath(args.source).open('rb') as f: bc=Bytecode.loads(f.read(MAX_BYTES+1))
+            if args.command=='bytecode-check': show({'verified':True,'digest':bc.digest(),'instructions':len(bc.code),'domain':bc.domain,'codomain':bc.codomain})
+            else: show({'result':bc.run(json.loads(args.args))})
+            return 0
         if args.command.startswith('theory-'):
             from presentations import (read_theory, read_path, read_equation, search, verify,
                 TheoryMap, infer_map, DiagramModel, fingerprint)
@@ -191,7 +232,7 @@ def main(argv=None):
                 t=read_theory(spec)
                 if args.command=='theory-eval':
                     model=t.model(spec['sizes'],spec['tables']); show({'result':model.evaluate(read_path(spec['path']),args.input)}); return 0
-                definitions=compile_source(DiskPath(args.diagrams).read_text(encoding='utf-8'))
+                definitions=compile_file(args.diagrams)
                 model=DiagramModel(t,spec['object_types'],{n:definitions[name] for n,name in spec['diagram_generators'].items()},spec['methods'])
                 if args.certificate is not None:
                     if args.args is not None: raise DiagramError('--certificate exports both graphs; do not combine it with --args')
@@ -227,23 +268,27 @@ def main(argv=None):
             if args.trace: result['trace']=[{'id':e.id,'task':e.task,'pc':e.pc,'kind':e.kind,'dependencies':sorted(e.dependencies)} for e in m.history]
             show(result); return 0
         if args.command in ('fun','fun-check','lower','plan-export'):
-            from functional import check,execute,pretty,encode as encode_fun,Plan
+            from functional import pretty,encode as encode_fun,Plan
+            from modules import evaluate
             ds={}
             for file,name in args.imports:
-                declarations=compile_source(DiskPath(file).read_text(encoding='utf-8'))
+                declarations=compile_file(file)
                 if name in ds or name not in declarations: raise DiagramError(f'invalid or duplicate import {name}')
                 ds[name]=declarations[name]
             for file,name in args.plans:
-                declarations=compile_source(DiskPath(file).read_text(encoding='utf-8'))
+                declarations=compile_file(file)
                 if name in ds or name not in declarations: raise DiagramError(f'invalid or duplicate import {name}')
                 ds[name]=Plan.import_diagram(declarations[name])
-            source=DiskPath(args.source).read_text(encoding='utf-8')
             if args.command=='lower':
                 from lower import lower
+                imports,source=split_imports(DiskPath(args.source).read_text(encoding='utf-8'))
+                if imports: raise DiagramError('source imports are not yet supported by lowering; use --import for pure diagrams')
                 show(lower(source,ds,fuel=args.fuel).graph.serialize())
-            elif args.command=='fun-check': print(pretty(check(source,ds)[0]))
+                return 0
+            u=ModuleLoader.for_file(args.source).functional(args.source,ds)
+            if args.command=='fun-check': print(pretty(u.type))
             else:
-                t,v=execute(source,ds,args.fuel)
+                t,v=u.type,evaluate(u,args.fuel)
                 if args.command=='plan-export':
                     if not isinstance(v,Plan): raise DiagramError('plan-export expects a Plan value')
                     show(v.graph.serialize())
@@ -264,7 +309,7 @@ def main(argv=None):
             if e is None: raise DiagramError('countermodel needs a query equation')
             m,n=t.countermodel(e,spec['sizes'],args.limit)
             show({'models_examined':n,'countermodel':None if m is None else {'tables':dict(m.tables),'witness':m.witness(e)},'scope':spec['sizes']}); return 0
-        ds = compile_source(DiskPath(args.source).read_text(encoding='utf-8'))
+        ds = compile_file(args.source)
         if args.command in ('list', 'check'):
             if args.command == 'check': print(f'OK: {len(ds)} definition(s) type-checked')
             else:
@@ -277,7 +322,7 @@ def main(argv=None):
         if getattr(args, 'optimize', False): d = optimize(d)
         if args.command=='rewrite-search':
             from rewriting import load_rules,search
-            definitions=compile_source(DiskPath(args.rule_source).read_text(encoding='utf-8')) if args.rule_source else ds
+            definitions=compile_file(args.rule_source) if args.rule_source else ds
             rules=load_rules(definitions,json.loads(DiskPath(args.rules).read_text(encoding='utf-8')))
             out,cert,report=search(d,rules,max_states=args.states,max_nodes=args.nodes,max_attempts=args.attempts,objective=args.objective,bidirectional=args.bidirectional)
             show({'before':d.cost(),'after':out.cost(),'search':report,'graph':out.serialize(),'certificate':cert})
@@ -300,6 +345,23 @@ def main(argv=None):
         elif args.command=='verify':
             from certificates import verify
             e=verify(d,json.loads(DiskPath(args.certificate).read_text())); show({'verified':True,'target':e.digest(),'cost':e.cost()})
+        elif args.command in ('bytecode-export','native-c','native-build','native-run'):
+            from bytecode import compile as compile_vm
+            bc=compile_vm(d)
+            if args.command=='bytecode-export': print(bc.dumps())
+            elif args.command=='native-c':
+                from native import emit_c
+                print(emit_c(bc),end='')
+            elif args.command=='native-build':
+                from native import build_library
+                output=build_library(bc,args.output,args.cc)
+                show({'output':str(output),'bytecode_digest':bc.digest()})
+            else:
+                from native import NativeKernel
+                if args.cc and args.trusted_library: raise DiagramError('--cc and --trusted-library are mutually exclusive')
+                with (NativeKernel.load_trusted(bc,args.trusted_library) if args.trusted_library else NativeKernel(bc,args.cc)) as kernel:
+                    result,backend=kernel.execute(json.loads(args.args),fallback=not args.strict)
+                    show({'result':result,'backend':backend})
         elif args.command=='vm':
             from bytecode import compile as compile_vm
             show({'result':compile_vm(d).run(json.loads(args.args))})

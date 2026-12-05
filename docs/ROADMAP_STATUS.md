@@ -1,4 +1,4 @@
-# Master roadmap status — v0.7.0
+# Master roadmap status — v0.9.0
 
 Basis: the supplied 20-page `Diagram — Master development roadmap`, sections
 1–24 and release roadmap on page 19. Status is restricted to the executable
@@ -29,13 +29,13 @@ not established).
 | 15. Proof-driven scheduling | Partial | Checkable finite dependency plans, verified independence checks, written schedule-equivalence result. v0.5 adds concrete local interchange checks and bounded enumeration of all enabled schedules with outcome witnesses. Static protocol proofs, dynamic cost/resource-constrained optimization, speculative execution and real energy bounds remain. |
 | 16. Time travel | Partial | Forward/undo/cascade/replay, named checkpoints, branching history, in-memory snapshot reconstruction and pure incremental reuse. v0.5 adds task/channel/await/cancel dependence and replay-checked selective undo. Persistent efficient logs, history GC, provenance and external compensation remain. |
 | 17. Rollback equivalence | Partial | Exact logical records for pure inverse-pair contractions, distinction from final-value optimization, written selective rollback arguments. v0.6 adds scalar memoization preserving exact logical event observations under the same steps and undo commands, including effectful graph contexts. General equivalence between distinct graphs, effectful rewrites and a literature comparison remain research tasks. |
-| 18. Compilation targets | Partial | Reference interpreter, pure register VM, symbolic/dependency/cost and graph interpretations. Native/LLVM, WASM, ARM64/x86/RISC-V, GPU, differentiation, probabilistic and hardware targets remain. |
+| 18. Compilation targets | Partial | Reference interpreter, portable pure register VM, symbolic/dependency/cost and graph interpretations. v0.8 adds checked scalar C code generation and host-native execution with exact integer fallback, tested on Linux x86-64. Native general functional/effectful execution, LLVM IR, WASM, tested ARM64/RISC-V, GPU, differentiation, probabilistic and hardware targets remain. |
 | 19. Computational mathematics | Partial | Arbitrary-precision integers, finite models, finite equation/naturality checks and countermodel witnesses; v0.7 adds path proof certificates, model products and checked natural maps. General algebra, rational/matrix/tensor libraries, proof assistant integration and synthesis remain. |
-| 20. Runtime | Partial | Pure register VM and reference interpreter; explicit finite fuel for functional evaluation. FFI, production allocator/GC, sandbox, JIT/AOT, cross-platform validation and bootstrapping remain. |
+| 20. Runtime | Partial | Portable register format, independent validator, prepared VM and reference interpreter; explicit finite fuel for functional evaluation. v0.8 adds fixed typed C ABI, ahead-of-time shared libraries and trusted loading. General foreign imports, allocator/GC, sandbox, optimizing JIT, native effectful execution, verified cross-platform behavior and bootstrapping remain. |
 | 21. Distributed computing | Open | No distributed runtime, network protocols, remote capabilities or failure recovery. Local worker processes are not distributed execution. |
 | 22. Diagram VM / OS-like environment | Open | The pure bytecode VM is not the planned capability-based operating-system-like VM. Virtual address spaces, capability authority, IPC, isolation and recovery remain. |
 | 23. Experimental microkernel | Open | No QEMU boot, RISC-V kernel, device interfaces or refinement proof. |
-| 24. Developer ecosystem | Partial | CLI, source/graph formats, examples, tests, documentation. No package/module system, standard library of practical scope, LSP, editor integration, graphical debugger or playground. |
+| 24. Developer ecosystem | Partial | CLI, source/graph formats, examples, tests, documentation. v0.9 adds source modules, local dependency locking, a small standard library, REPL, interactive branching debugger, stdio LSP, Neovim config and VS Code syntax grammar. Registry/version solving, module signatures and public nominal ADTs, advanced LSP, formatting, graphical debugger and playground remain. |
 
 ## Release milestones (roadmap page 19)
 
@@ -47,17 +47,17 @@ not established).
 | 0.5 Concurrent runtime | Substantial finite task-machine implementation; bounded typed channels, structured join/cancellation, capability transfer, causal replay and schedule exploration. General task creation, session protocols, native concurrent execution remain. |
 | 0.6 Mathematical compiler | Substantial restricted implementation: checked user rules, convex graph rewriting, bounded cost extraction, replay certificates, finite countermodels and history-transparent evaluation. E-graphs, confluence, general effectful rewrites and mechanized proofs remain. |
 | 0.7 Programmable categories | Substantial restricted implementation: finite category presentations, checked map composition, finite-model functors, proof transport and executable scalar interpretations. GATs, monoidal theories, native theory expressions and general axiom inference remain. |
-| 0.8 Native execution | Partial (register VM only; no native compiler/FFI). |
-| 0.9 Complete ecosystem | Open beyond basic CLI/tests/docs. |
+| 0.8 Native execution | Substantial restricted implementation: portable bytecode, independently checked registers, native C scalar backend, fixed C ABI and AOT artifacts, reproducible microbenchmarks. General native compilation and foreign imports remain. |
+| 0.9 Complete ecosystem | Substantial restricted implementation: modules, local dependency locks, small standard library, REPL, debugger, diagnostics/completion/hover and editor configuration. Registry, full tooling and polished editor clients remain. |
 | 1.0 Research-grade language | Open; stable spec, mechanization, comparative benchmarks and publication not established. |
 | 2.0+ Systems platform | Open. |
 
 ## Verification and next dependency
 
-The v0.7 test suite contains 260 tests (215 retained from v0.6, 45 new).
+The v0.9 test suite contains 344 tests (295 retained from v0.8, 49 new).
 See [TEST_RESULTS.txt](TEST_RESULTS.txt) for the local test log. The written arguments
-in [SEMANTICS.md](SEMANTICS.md), [V03_SEMANTICS.md](V03_SEMANTICS.md), [V04_SEMANTICS.md](V04_SEMANTICS.md) [V05_SEMANTICS.md](V05_SEMANTICS.md) and [V06_SEMANTICS.md](V06_SEMANTICS.md) and [V07_SEMANTICS.md](V07_SEMANTICS.md) specify the proven restricted model
+in [SEMANTICS.md](SEMANTICS.md), [V03_SEMANTICS.md](V03_SEMANTICS.md), [V04_SEMANTICS.md](V04_SEMANTICS.md) [V05_SEMANTICS.md](V05_SEMANTICS.md) and [V06_SEMANTICS.md](V06_SEMANTICS.md) and [V07_SEMANTICS.md](V07_SEMANTICS.md) and [V08_SEMANTICS.md](V08_SEMANTICS.md) and [V09_SEMANTICS.md](V09_SEMANTICS.md) specify the proven restricted model
 and its limitations. Tests are not a mechanized proof of the implementation.
-No research novelty or comparative performance advantage has been established.
+No research novelty or general comparative performance advantage has been established. The scalar microbenchmarks measure two restricted workloads with different history-recording contracts.
 
-The next release group is native execution (v0.8): strengthen the bytecode format and independent validation, define a portable scalar backend and benchmark it against the reference interpreter. The broader mathematical compiler backlog remains open. Resource-aware closures, lexical lifetimes, and static communication protocols remain open parallel dependencies. The long-term roadmap is not complete and open-ended research tasks must not be checked off on the basis of scaffolding or bounded experiments.
+The next release group is research-grade foundations (v1.0): stabilize the supported core, mechanize selected theorems, expand comparative verification and close known semantic gaps before considering the systems platform. Native compilation remains restricted to the pure scalar fragment. The broader mathematical compiler backlog remains open. Resource-aware closures, lexical lifetimes, and static communication protocols remain open parallel dependencies. The long-term roadmap is not complete and open-ended research tasks must not be checked off on the basis of scaffolding or bounded experiments.

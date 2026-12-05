@@ -2,11 +2,11 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-The current implementation is a Python reference interpreter. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), and a data-only structured task format (`.json`).
+The implementation includes a Python reference interpreter, a portable scalar bytecode VM and a restricted C backend. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), and a data-only structured task format (`.json`).
 
 ## Getting started
 
-Python 3.10 or later is required. There are no third-party runtime dependencies. Run the following commands from the repository root:
+Python 3.10 or later is required. There are no third-party dependencies for the reference interpreter or bytecode VM. Native compilation requires GCC or Clang. On macOS, use a recent Python installation (for example, `python3.12`) instead of the system Python 3.9. Run the following commands from the repository root:
 
 ```sh
 python3 catlang.py run examples/demo.cat independent --args '[4,"hello"]'
@@ -47,6 +47,29 @@ let id x = x in (id(42), id(true))
 ```
 
 Pure diagrams can be imported as typed `Hom<A,B>` values and passed to functions. Effectful diagrams can be imported as `Plan<A,B>` values, composed and exported without executing them or capturing live resources. The `lower` command compiles a restricted straight-line functional fragment to the graph representation.
+
+## Modules and interactive tools
+
+```ocaml
+import "@std/math.cat" as math;
+import "@std/text.cat" as text;
+
+diagram process = math.square ** text.twice;
+```
+
+```sh
+python3 catlang.py run examples/modules/pipeline.cat process --args '[3,"ab"]'
+python3 catlang.py fun examples/modules/main.df
+python3 catlang.py repl
+python3 catlang.py debugger examples/demo.cat independent --args '[4,"hello"]'
+```
+
+The module loader supports relative imports, a bundled standard library, and
+local dependencies declared in `diagram.json`. `project-lock` and
+`project-verify` record and check dependency contents. The REPL retains typed
+bindings; the debugger exposes stepping, causal undo and branching checkpoints.
+A stdio language server supports diagnostics, basic completion and hover.
+See [Modules and tools](docs/ECOSYSTEM.md) for usage and limitations.
 
 ## Protected resources
 
@@ -113,6 +136,18 @@ python3 catlang.py theory-compile examples/theory-integer.json examples/theory-c
 
 These examples interpret the same abstract involution as Boolean negation and integer negation, respectively. See the [theory guide](docs/THEORIES.md) and [semantics](docs/V07_SEMANTICS.md).
 
+## Bytecode and native execution
+
+```sh
+python3 catlang.py bytecode-export examples/demo.cat independent > program.bc.json
+python3 catlang.py bytecode-check program.bc.json
+python3 catlang.py bytecode-run program.bc.json --args '[4,"hello"]'
+
+python3 catlang.py native-run examples/rewrite.cat pipeline --args '[2,3,4,true]'
+```
+
+Bytecode is validated independently of the graph interpreter. The native backend emits C for pure integer and Boolean diagrams and checks signed 64-bit arithmetic. Overflow causes exact VM fallback by default, or an error in strict mode. It supports compiled shared libraries and a fixed C ABI for trusted host applications. Neither fast backend retains rollback history. See the [backend guide](docs/NATIVE.md) for C output, ahead-of-time compilation and benchmarks.
+
 ## Tools
 
 ```sh
@@ -147,8 +182,11 @@ Run `python3 catlang.py --help` for the complete command list. See the [language
 | `rewriting.py`, `replay_cache.py` | Checked graph rules, bounded optimization and history-transparent evaluation |
 | `history.py` | Checkpoints and incremental re-execution |
 | `tasks.py` | Typed task programs, bounded channels, futures, causal replay and schedule exploration |
-| `bytecode.py` | Pure register-based interpreter |
+| `bytecode.py`, `native.py` | Portable typed bytecode, independent validation, direct VM and checked scalar C backend |
+| `include/`, `benchmarks/` | Native ABI header and reproducible scalar benchmarks |
 | `theory.py`, `presentations.py` | Typed path presentations, finite models, proofs, theory maps and checked diagram interpretations |
+| `modules.py`, `stdlib/` | Source modules, local dependency resolution and library functions |
+| `repl.py`, `debugger.py`, `language_server.py`, `editors/` | Interactive and editor tooling |
 | `tests/`, `examples/` | Regression tests and example programs |
 
 ## Documentation
@@ -163,9 +201,15 @@ Run `python3 catlang.py --help` for the complete command list. See the [language
 - [Rewrite guide](docs/REWRITING.md)
 - [Category presentations and interpretation semantics](docs/V07_SEMANTICS.md)
 - [Theory guide](docs/THEORIES.md)
+- [Bytecode and native execution guide](docs/NATIVE.md)
+- [Native translation and arithmetic semantics](docs/V08_SEMANTICS.md)
+- [Modules and tools](docs/ECOSYSTEM.md)
+- [Module and interactive semantics](docs/V09_SEMANTICS.md)
 - [Development roadmap](docs/ROADMAP_STATUS.md)
 - [Changelog](CHANGELOG.md)
 
 ## Status
 
-Version 0.7.0 is a research prototype. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. The project does not yet have a native compiler, distributed runtime or kernel.
+Version 0.9.0 is a research prototype. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O are simulated. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented; the mathematical arguments have not been mechanized. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. Native compilation is restricted to pure scalar graphs; general native functional execution, effectful native code, arbitrary foreign imports, distributed runtime and a kernel are not implemented.
+
+The module system currently supports local dependencies rather than a package registry. Functional modules export one value and cannot expose nominal algebraic types. The editor integration is limited to syntax highlighting and basic language-server features.
