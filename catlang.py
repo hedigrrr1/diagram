@@ -5,6 +5,7 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path as DiskPath
+import re
 import sys
 from core import DiagramError, Permit, Path, File, Machine, optimize, LANGUAGE_VERSION
 from modules import compile_file, ModuleLoader, split_imports
@@ -55,6 +56,28 @@ def encode(v):
 
 def show(value):
     print(json.dumps(value, indent=2, default=encode, ensure_ascii=True))
+
+
+def source_error(args, error):
+    """Show a source caret for errors located in the command's own .df file."""
+    path=DiskPath(getattr(args,'source',''))
+    message=str(error)
+    prefix=f'{path.name}: at offset '
+    if path.suffix!='.df' or not message.startswith(prefix):
+        return f'error: {message}'
+    match=re.match(re.escape(prefix)+r'(\d+): (.*)',message,re.S)
+    if match is None:
+        return f'error: {message}'
+    source=path.read_text(encoding='utf-8')
+    offset=min(int(match[1]),len(source))
+    line=source.count('\n',0,offset)+1
+    start=source.rfind('\n',0,offset)+1
+    end=source.find('\n',offset)
+    if end<0: end=len(source)
+    excerpt=source[start:end].expandtabs(4)
+    column=len(source[start:offset].expandtabs(4))+1
+    return (f'error: {match[2]}\n  --> {path}:{line}:{column}\n'
+            f'  {line} | {excerpt}\n    | {" "*(column-1)}^')
 
 
 def world_data(world):
@@ -631,7 +654,7 @@ def main(argv=None):
                 show(result)
         return 0
     except (DiagramError, OSError, ValueError, OverflowError) as e:
-        print(f'error: {e}', file=sys.stderr)
+        print(source_error(args,e), file=sys.stderr)
         return 1
 
 

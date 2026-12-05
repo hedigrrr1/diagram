@@ -134,6 +134,9 @@ Add `--check` for an exit status suitable for scripts, or `--write` to update
 the file after the formatter confirms the parsed syntax is unchanged. The
 stdio language server also supports document formatting. See the
 [formatting guide](ALPHA15_FORMATTING.md) for the supported scope.
+
+Functional parser and type errors now include source locations in the REPL,
+`fun-check` CLI and language server. See the [diagnostics guide](ALPHA16_DIAGNOSTICS.md).
 Bindings are immutable within a session; use a new name or reset. The REPL
 currently reads one expression per line and does not persist sessions to disk.
 
@@ -190,7 +193,7 @@ extension for `.cat` and `.df`. To install it locally on macOS or Linux:
 
 ```sh
 mkdir -p ~/.vscode/extensions
-cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha15
+cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha16
 ```
 
 Reload VS Code. This extension provides syntax highlighting and brackets, not

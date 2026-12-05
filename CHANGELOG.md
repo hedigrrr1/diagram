@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha16
+
+- Carry parser offsets on functional expression nodes and attach them to inference failures without changing expression tuples or typed IR behavior.
+- Locate common parser and type errors with source carets in the REPL and `fun-check` CLI; position LSP diagnostics at the recorded token.
+- Preserve match-coverage source offsets and add CLI, REPL and editor regression cases.
+
 ## 3.10.0-alpha15
 
 - Add a conservative `.df`/`.cat` formatter that preserves comments and strings, normalizes spacing, and checks parsed syntax before returning output.

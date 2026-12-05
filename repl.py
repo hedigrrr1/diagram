@@ -106,6 +106,12 @@ def display_error(source, exc):
     offset = int(found[1]) if found else len(source) if message.endswith('got <EOF>') else None
     if offset is None:
         return f'error: {message}'
+    if source.startswith(':type '):
+        offset += 6
+    elif source.startswith(':let '):
+        prefix = re.match(r':let\s+[A-Za-z_][A-Za-z_0-9]*\s*=\s*', source)
+        if prefix is not None:
+            offset += prefix.end()
     offset = min(offset, len(source))
     line = source.count('\n', 0, offset)
     start = source.rfind('\n', 0, offset) + 1

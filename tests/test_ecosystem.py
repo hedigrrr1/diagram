@@ -59,6 +59,15 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(body.count('\n'),source.count('\n'))
         self.assertEqual(len(body),len(source))
 
+    def test_cli_type_error_has_source_caret(self):
+        path=self.put('broken.df','fun n ->\n  n + true\n')
+        result=subprocess.run((sys.executable,str(ROOT/'catlang.py'),'fun-check',str(path)),
+                              capture_output=True,text=True)
+        self.assertEqual(result.returncode,1)
+        self.assertIn('type mismatch',result.stderr)
+        self.assertIn('broken.df:2:5',result.stderr)
+        self.assertIn('2 |   n + true',result.stderr)
+
     def test_duplicate_alias(self):
         with self.assertRaisesRegex(DiagramError,'duplicate'):
             split_imports('import "a.cat" as x; import "b.cat" as x;')
@@ -252,6 +261,13 @@ class ReplDebuggerTests(unittest.TestCase):
         self.assertEqual(run_repl(inp=io.StringIO('fun x ->\n'),out=out),0)
         self.assertIn('incomplete expression at end of input',out.getvalue())
 
+    def test_repl_points_to_type_error_in_binding(self):
+        out=io.StringIO()
+        run_repl(inp=io.StringIO(':let x = 1 + true\n:quit\n'),out=out)
+        self.assertIn('type mismatch',out.getvalue())
+        self.assertIn('1 | :let x = 1 + true',out.getvalue())
+        self.assertIn('    |            ^',out.getvalue())
+
     def test_debugger_branches(self):
         d=compile_file(ROOT/'examples/demo.cat')['independent']; db=Debugger(d,[4,'hello'])
         db.command('step 0'); db.command('mark before'); db.command('run')
@@ -291,6 +307,8 @@ class LanguageServerTests(unittest.TestCase):
 
     def test_diagnostics(self):
         uri=self.open('x.df','1+true'); self.assertEqual(len(self.sent[-1]['params']['diagnostics']),1)
+        self.assertEqual(self.sent[-1]['params']['diagnostics'][0]['range']['start'],
+                         {'line':0,'character':1})
         self.change(uri,'1+2'); self.assertEqual(self.sent[-1]['params']['diagnostics'],[])
 
     def test_ignores_stale_change(self):

@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha15 adds safe source formatting for `.df` and `.cat` through the CLI and language server. It preserves comments, checks that the parsed program is unchanged, and offers preview, check and write modes. The multiline REPL and typed scalar flow compiler remain available. See the [formatting guide](docs/ALPHA15_FORMATTING.md) and [REPL guide](docs/ALPHA14_ERGONOMICS.md).
+Version 3.10.0-alpha16 locates common functional parser and type errors in source. The CLI and REPL show a line and caret, while the language server places diagnostics at the recorded offset. Source formatting and the multiline REPL remain available. See the [diagnostics guide](docs/ALPHA16_DIAGNOSTICS.md) and [formatting guide](docs/ALPHA15_FORMATTING.md).
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 

@@ -189,7 +189,12 @@ class Infer:
         bound=set().union(*(envfree(s) for s in env.values()))
         return Scheme(frozenset(free(t)-bound),t)
     def infer(self,e,env,ctors):
-        result = self._infer(e, env, ctors)
+        try:
+            result = self._infer(e, env, ctors)
+        except DiagramError as exc:
+            if isinstance(e, Located) and not re.search(r'at offset \d+:', str(exc)):
+                raise DiagramError(f'at offset {e.offset}: {exc}') from exc
+            raise
         self.node_types[id(e)] = self.apply(result)
         return result
 
@@ -387,6 +392,9 @@ def pretty(t):
 TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|::|->|==|!=|<=|>=|&&|\|\||[(){}\[\]<>:.,;=|+*/%\-]')
 ID=re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
 KW=set('type let rec in fun if then else match with end true false'.split())
+class Located(tuple):
+    """A source expression with a parser offset; tuple behavior stays unchanged."""
+
 class Parser:
     def __init__(self,s):
         self.public_types = set()
@@ -402,14 +410,19 @@ class Parser:
                 self.offsets.append(m.start())
         self.ts.append('<EOF>'); self.offsets.append(len(s)); self.i=0
     def peek(self): return self.ts[self.i]
+    def mark(self, node, index):
+        if isinstance(node, Located): return node
+        located = Located(node)
+        located.offset = self.offsets[index]
+        return located
     def take(self,t):
         if self.peek()==t: self.i+=1; return True
         return False
     def expect(self,t):
-        if not self.take(t): raise DiagramError(f'expected {t}, got {self.peek()}')
+        if not self.take(t): raise DiagramError(f'at offset {self.offsets[self.i]}: expected {t}, got {self.peek()}')
     def name(self):
         t=self.peek()
-        if not ID.fullmatch(t) or t in KW: raise DiagramError(f'expected name, got {t}')
+        if not ID.fullmatch(t) or t in KW: raise DiagramError(f'at offset {self.offsets[self.i]}: expected name, got {t}')
         self.i+=1; return t
     def qualified_name(self):
         name = self.name()
@@ -519,6 +532,14 @@ class Parser:
         e = ('lit', None) if self.public_types and self.peek() == '<EOF>' else self.expr()
         self.expect('<EOF>'); return ds,e
     def expr(self):
+        start = self.i
+        raw = self._expr()
+        result = self.mark(raw, start)
+        if id(raw) in self.match_sites:
+            self.match_sites[id(result)] = self.match_sites.pop(id(raw))
+        return result
+
+    def _expr(self):
         if self.take('let'):
             rec = self.take('rec')
             if not rec and self.peek() in ('{', '('):
@@ -568,6 +589,10 @@ class Parser:
             return expr
         return self.binary(0)
     def binary(self,minp):
+        start = self.i
+        return self.mark(self._binary(minp), start)
+
+    def _binary(self,minp):
         x = self.call()
         precedence = {'||': 1, '&&': 2, '==': 3, '!=': 3, '<': 3, '<=': 3,
                       '>': 3, '>=': 3, '+': 4, '-': 4, '*': 5, '/': 5, '%': 5}
@@ -576,18 +601,23 @@ class Parser:
                       '*': 'mul', '/': 'div_int', '%': 'mod_int'}
         while self.peek() in precedence and precedence[self.peek()] >= minp:
             op = self.peek()
+            op_index = self.i
             self.i += 1
             y = self.binary(precedence[op] + 1)
             if op == '&&':
-                x = ('if', x, y, ('lit', False))
+                x = self.mark(('if', x, y, ('lit', False)), op_index)
             elif op == '||':
-                x = ('if', x, ('lit', True), y)
+                x = self.mark(('if', x, ('lit', True), y), op_index)
             else:
-                x = ('app', ('app', ('var', '#operator:'+operations[op]), x), y)
+                x = self.mark(('app', ('app', ('var', '#operator:'+operations[op]), x), y), op_index)
                 if op == '!=':
-                    x = ('app', ('var', '#operator:not'), x)
+                    x = self.mark(('app', ('var', '#operator:not'), x), op_index)
         return x
     def call(self):
+        start = self.i
+        return self.mark(self._call(), start)
+
+    def _call(self):
         if self.take('-'):
             return ('app', ('var','#operator:neg'), self.call())
         e = self.atom()
@@ -602,6 +632,10 @@ class Parser:
             else:
                 return e
     def atom(self):
+        start = self.i
+        return self.mark(self._atom(), start)
+
+    def _atom(self):
         if self.take('['): return self.list_items(self.expr)
         if self.take('{'):
             tok = self.peek()
