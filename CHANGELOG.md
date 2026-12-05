@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha15
+
+- Add a conservative `.df`/`.cat` formatter that preserves comments and strings, normalizes spacing, and checks parsed syntax before returning output.
+- Expose `format` preview, `--check` and atomic `--write` CLI modes; reject symlink replacement.
+- Advertise LSP document formatting and return a full-document edit for open buffers.
+
 ## 3.10.0-alpha14
 
 - Accept multiline expressions, match arms and `:let` bindings in the functional REPL, with a continuation prompt on interactive terminals.

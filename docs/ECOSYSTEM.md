@@ -126,6 +126,14 @@ module. A binding is only committed after successful checking and evaluation.
 Functions, matches and bindings may span several lines; an interactive continuation
 prompt appears until the expression is syntactically complete. See the
 [REPL guide](ALPHA14_ERGONOMICS.md).
+
+## Formatting
+
+Use `python3.12 catlang.py format FILE` to preview consistent source spacing.
+Add `--check` for an exit status suitable for scripts, or `--write` to update
+the file after the formatter confirms the parsed syntax is unchanged. The
+stdio language server also supports document formatting. See the
+[formatting guide](ALPHA15_FORMATTING.md) for the supported scope.
 Bindings are immutable within a session; use a new name or reset. The REPL
 currently reads one expression per line and does not persist sessions to disk.
 
@@ -182,7 +190,7 @@ extension for `.cat` and `.df`. To install it locally on macOS or Linux:
 
 ```sh
 mkdir -p ~/.vscode/extensions
-cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha14
+cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha15
 ```
 
 Reload VS Code. This extension provides syntax highlighting and brackets, not

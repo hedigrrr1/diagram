@@ -13,8 +13,34 @@ from modules import (ModuleLoader, split_imports, compile_file, evaluate,
 from repl import Session, run_repl
 from debugger import Debugger
 from language_server import Server, read_message, write_message, diagnostic, serve
+from formatting import format_source, syntax_tree
 
 ROOT=Path(__file__).resolve().parents[1]
+
+
+class FormattingTests(unittest.TestCase):
+    def test_comments_strings_idempotence_and_parsed_syntax(self):
+        for suffix, source in (
+            ('.df', '// keep x+y\nfun x->x+1'),
+            ('.df', 'let text="a,b // c" in fun x->x+1'),
+            ('.cat', '# keep ->\ndef bump(x:Int)->Int{let y=inc(x);return y;}'),
+        ):
+            with self.subTest(suffix=suffix, source=source):
+                formatted=format_source(source,suffix)
+                self.assertEqual(syntax_tree(source,suffix),syntax_tree(formatted,suffix))
+                self.assertEqual(format_source(formatted,suffix),formatted)
+                self.assertIn(' -> ',formatted)
+        self.assertIn('// keep x+y',format_source('// keep x+y\nfun x->x+1','.df'))
+
+    def test_existing_examples_have_stable_format(self):
+        for path in (ROOT/'examples').rglob('*'):
+            if path.suffix not in ('.df','.cat') or path.name=='invalid.cat': continue
+            with self.subTest(path=path):
+                formatted=format_source(path.read_text(),path.suffix)
+                self.assertEqual(format_source(formatted,path.suffix),formatted)
+
+    def test_rejects_invalid_source(self):
+        with self.assertRaises(DiagramError): format_source('fun x -> (','.df')
 
 
 class ModuleTests(unittest.TestCase):
@@ -252,6 +278,16 @@ class LanguageServerTests(unittest.TestCase):
     def change(self,uri,text,version=2): self.s.handle({'method':'textDocument/didChange','params':{'textDocument':{'uri':uri,'version':version},'contentChanges':[{'text':text}]}})
 
     def test_initialize(self): self.assertTrue(self.sent[0]['result']['capabilities']['hoverProvider'])
+
+    def test_formatting_returns_checked_full_document_edit(self):
+        source='// keep\nfun x->x+1'
+        uri=self.open('x.df',source)
+        self.s.handle({'id':9,'method':'textDocument/formatting',
+                       'params':{'textDocument':{'uri':uri},'options':{'tabSize':4,'insertSpaces':True}}})
+        edit=self.sent[-1]['result'][0]
+        self.assertEqual(edit['newText'],format_source(source,'.df'))
+        self.assertEqual(edit['range']['end'],{'line':1,'character':10})
+        self.assertEqual(self.s.docs[uri][0],source)
 
     def test_diagnostics(self):
         uri=self.open('x.df','1+true'); self.assertEqual(len(self.sent[-1]['params']['diagnostics']),1)

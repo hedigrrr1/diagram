@@ -200,6 +200,11 @@ def main(argv=None):
                 a.add_argument('--proof-out',required=True)
     a=subs.add_parser('debugger',help='interactive branching logical debugger'); a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--world',default='{"cells":{},"capacity":0}'); a.add_argument('--vfs')
     a=subs.add_parser('repl',help='interactive functional frontend'); a.add_argument('--fuel',type=int,default=100000)
+    a=subs.add_parser('format',help='format .df or .cat source while preserving parsed syntax')
+    a.add_argument('source')
+    format_mode=a.add_mutually_exclusive_group()
+    format_mode.add_argument('--check',action='store_true',help='exit nonzero if formatting would change the file')
+    format_mode.add_argument('--write',action='store_true',help='replace the file with formatted source')
     a=subs.add_parser('lsp',help='language server over stdio')
     a=subs.add_parser('project-init',help='create a local project manifest'); a.add_argument('directory'); a.add_argument('name')
     for cmd in ('project-lock','project-verify'):
@@ -227,6 +232,28 @@ def main(argv=None):
     a=subs.add_parser('kernel-emit',help='emit checked RV64 user assembly'); a.add_argument('source'); a.add_argument('role',choices=['parent','child'])
     args = p.parse_args(argv)
     try:
+        if args.command == 'format':
+            import os
+            import tempfile
+            from formatting import format_source
+            path=DiskPath(args.source)
+            if path.is_symlink(): raise DiagramError('format does not replace symlinks')
+            original=path.read_text(encoding='utf-8')
+            formatted=format_source(original,path.suffix)
+            if args.check:
+                if original != formatted: print(f'{path}: needs formatting',file=sys.stderr)
+                return int(original != formatted)
+            if args.write:
+                if original != formatted:
+                    with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,
+                                                     prefix=f'.{path.name}.',delete=False) as temporary:
+                        temporary.write(formatted)
+                    os.chmod(temporary.name,path.stat().st_mode)
+                    os.replace(temporary.name,path)
+                print(path)
+            else:
+                print(formatted,end='')
+            return 0
         if args.command in ('kernel-check','kernel-emit'):
             from kernel_lang import compile_source, emit_assembly
             with DiskPath(args.source).open('r',encoding='ascii') as f: source=f.read(16385)

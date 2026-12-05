@@ -176,7 +176,8 @@ class Server:
         if method=='initialize' and has_id and not self.initialized and not self.shutdown:
             self.initialized=True
             self.reply(i,{'capabilities':{'textDocumentSync':{'openClose':True,'change':1,'save':True},
-                         'completionProvider':{'triggerCharacters':['.',':']},'hoverProvider':True},
+                         'completionProvider':{'triggerCharacters':['.',':']},'hoverProvider':True,
+                         'documentFormattingProvider':True},
                          'serverInfo':{'name':'Diagram','version':LANGUAGE_VERSION}}); return
         if not self.initialized:
             if has_id: self.error(i,-32002,'server not initialized')
@@ -202,6 +203,15 @@ class Server:
                 uri=p['textDocument']['uri']; self.reply(i,self.completion(uri,p['position']))
             elif method=='textDocument/hover' and has_id:
                 self.reply(i,self.hover(p['textDocument']['uri'],p['position']))
+            elif method=='textDocument/formatting' and has_id:
+                from formatting import format_source
+                uri=p['textDocument']['uri']; source=self.docs[uri][0]
+                formatted=format_source(source,path_for(uri).suffix)
+                tail=source.split('\n')[-1]
+                edit={'range':{'start':{'line':0,'character':0},
+                               'end':{'line':source.count('\n'),'character':utf16(tail)}},
+                      'newText':formatted}
+                self.reply(i,[] if formatted==source else [edit])
             elif has_id: self.error(i,-32601,'method not supported')
         except (KeyError,TypeError,ValueError,OSError,RecursionError) as exc:
             if has_id: self.error(i,-32602,str(exc))
