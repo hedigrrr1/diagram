@@ -1,0 +1,2 @@
+// The Diagram compiler pass folds the three constant operations.
+fun x -> (2 + 3) * (4 + 5) + x

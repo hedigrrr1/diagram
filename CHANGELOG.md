@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha20
+
+- Move bounded per-block constant analysis and propagation into `compiler/propagate.df`, a Diagram program over typed flow instruction records.
+- Check proposed folds against Python reference semantics and the Diagram-authored native arithmetic kernel before rebuilding the checked flow artifact.
+- Load the native kernel once as a trusted build-time shared library, avoiding a process launch for every candidate; retain the alpha19 traversal for blocks outside the Diagram analysis window.
+
 ## 3.10.0-alpha19
 
 - Add a Diagram-authored scalar arithmetic folding kernel, compiled to a standalone executable and invoked by `flow-native-build` for eligible constant operations.
