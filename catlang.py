@@ -58,6 +58,29 @@ def show(value):
     print(json.dumps(value, indent=2, default=encode, ensure_ascii=True))
 
 
+def load_flow_program(source, name=None, *, artifact=True):
+    """Compile source or load a checked flow artifact for compiler stages."""
+    if source.endswith('.df'):
+        if name is not None:
+            raise DiagramError('a .df flow function takes no definition name')
+        from flow_functional import compile_unit
+        return compile_unit(ModuleLoader.for_file(source).functional(source))
+    if source.endswith('.cat'):
+        if not name:
+            raise DiagramError('a .cat flow diagram needs a definition name')
+        from flow_graph import compile_graph
+        diagrams = compile_file(source)
+        if name not in diagrams:
+            raise DiagramError(f'unknown diagram {name}')
+        return compile_graph(diagrams[name])
+    if not artifact:
+        raise DiagramError('flow-build expects a .df or .cat source')
+    if name is not None:
+        raise DiagramError('a flow artifact takes no definition name')
+    from flow_ir import Program
+    return Program.loads(DiskPath(source).read_bytes())
+
+
 def source_error(args, error):
     """Show a source caret for errors located in the command's own .df file."""
     path=DiskPath(getattr(args,'source',''))
@@ -177,6 +200,10 @@ def main(argv=None):
     a.add_argument('--name',help='definition to compile from a .cat source')
     a.add_argument('--cc',help='trusted C compiler executable')
     a.add_argument('--no-diagram-fold',action='store_true',help='disable Diagram-authored constant folding')
+    a=subs.add_parser('flow-optimize',help='emit checked flow JSON after Diagram-authored constant propagation')
+    a.add_argument('source'); a.add_argument('--name',help='definition to compile from a .cat source')
+    a.add_argument('--cc',help='trusted C compiler executable')
+    a.add_argument('--output',help='write canonical flow JSON atomically instead of printing it')
     a=subs.add_parser('rewrite-search',help='bounded search using independently checked user rules')
     a.add_argument('source'); a.add_argument('name'); a.add_argument('rules')
     a.add_argument('--rule-source',help='optional separate .cat file containing rule diagrams')
@@ -482,33 +509,28 @@ def main(argv=None):
                 else: show({'type':pretty(t),'value':encode_fun(v)})
             return 0
         if args.command=='flow-build':
-            if args.source.endswith('.df'):
-                if args.name is not None: raise DiagramError('a .df flow function takes no definition name')
-                from flow_functional import compile_unit
-                program=compile_unit(ModuleLoader.for_file(args.source).functional(args.source))
-            elif args.source.endswith('.cat'):
-                if args.name is None: raise DiagramError('a .cat flow diagram needs a definition name')
-                from flow_graph import compile_graph
-                diagrams=compile_file(args.source)
-                if args.name not in diagrams: raise DiagramError(f'unknown diagram {args.name}')
-                program=compile_graph(diagrams[args.name])
-            else:
-                raise DiagramError('flow-build expects a .df or .cat source')
+            program=load_flow_program(args.source,args.name,artifact=False)
             show(program.to_data()); return 0
+        if args.command=='flow-optimize':
+            from flow_diagram_fold import fold
+            program=fold(load_flow_program(args.source,args.name),args.cc)
+            raw=program.dumps()+'\n'
+            if args.output:
+                import os
+                import tempfile
+                output=DiskPath(args.output).absolute()
+                output.parent.mkdir(parents=True,exist_ok=True)
+                with tempfile.NamedTemporaryFile(mode='w',encoding='ascii',dir=output.parent,
+                                                 prefix='.diagram-flow-',delete=False) as temporary:
+                    temporary.write(raw)
+                os.replace(temporary.name,output)
+                print(output)
+            else:
+                print(raw,end='')
+            return 0
         if args.command=='flow-native-build':
             from flow_native import build_executable
-            if args.source.endswith('.df'):
-                from flow_functional import compile_unit
-                program=compile_unit(ModuleLoader.for_file(args.source).functional(args.source))
-            elif args.source.endswith('.cat'):
-                if not args.name: raise DiagramError('a .cat native flow build needs --name')
-                from flow_graph import compile_graph
-                diagrams=compile_file(args.source)
-                if args.name not in diagrams: raise DiagramError(f'unknown diagram {args.name}')
-                program=compile_graph(diagrams[args.name])
-            else:
-                from flow_ir import Program
-                program=Program.loads(DiskPath(args.source).read_bytes())
+            program=load_flow_program(args.source,args.name)
             if not args.no_diagram_fold:
                 from flow_diagram_fold import fold
                 program=fold(program,args.cc)

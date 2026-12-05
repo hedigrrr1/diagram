@@ -9,11 +9,11 @@ import unittest
 from unittest.mock import patch
 
 from core import DiagramError
-from flow_diagram_fold import fold
+from flow_diagram_fold import ANALYSIS, fold
 from flow_functional import compile_unit
 from flow_ir import Program
 from flow_native import build_executable
-from modules import prepare
+from modules import ModuleLoader, prepare, with_arguments
 
 
 @unittest.skipUnless(shutil.which(os.environ.get('CC', 'cc')), 'C compiler required')
@@ -124,6 +124,12 @@ class DiagramFold(unittest.TestCase):
             result = subprocess.run([executable], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)['values'], list(original.run([])))
+
+    def test_typed_instruction_boundary_rejects_bad_constructor(self):
+        unit = ModuleLoader.for_file(ANALYSIS).functional(ANALYSIS)
+        bad = {'params': 0, 'ops': [{'constructor': 'Add', 'fields': [True, 0]}]}
+        with self.assertRaises(DiagramError):
+            with_arguments(unit, [bad])
 
 
 if __name__ == '__main__':

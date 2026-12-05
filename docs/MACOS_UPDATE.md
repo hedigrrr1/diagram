@@ -1,4 +1,4 @@
-# Update Diagram to 3.10.0-alpha21 on macOS
+# Update Diagram to 3.10.0-alpha22 on macOS
 
 The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
@@ -11,7 +11,7 @@ git pull --ff-only origin main
 python3.12 catlang.py --version
 ```
 
-The version command prints `diagram-language 3.10.0-alpha21`. If the checkout has local edits, save or commit them before pulling.
+The version command prints `diagram-language 3.10.0-alpha22`. If the checkout has local edits, save or commit them before pulling.
 
 ## Build and run a standalone program
 
@@ -23,7 +23,7 @@ python3.12 catlang.py flow-native-build examples/flow-multi.df /tmp/diagram-sum
 
 The executable prints `{"values":[60]}`. The second command runs without Python. The [standalone flow guide](ALPHA18_NATIVE.md) and [roadmap status](ROADMAP_STATUS.md) describe the supported types, 64-bit limit and compiler direction.
 
-`flow-native-build` now runs bounded integer and Boolean constant propagation written in Diagram, then checks proposed folds and branch choices against the native Diagram kernel and Python reference. See the [compiler pass guide](ALPHA21_BRANCH_FOLD.md); add `--no-diagram-fold` to compare an unoptimized build.
+`flow-native-build` runs bounded integer and Boolean constant propagation written in Diagram, then checks proposed folds and branch choices against the native Diagram kernel and Python reference. The pass now receives typed `Instr` values and can emit a reusable artifact through `flow-optimize`. See the [compiler stage guide](ALPHA22_TYPED_PASS.md); add `--no-diagram-fold` to compare an unoptimized build.
 
 To run that Diagram-authored kernel directly:
 
@@ -38,14 +38,23 @@ To see the compiler pass affect an ordinary program, build `examples/flow-fold.d
 
 `examples/flow-branch-fold.df` shows a known comparison selecting one branch. Build it with `flow-native-build`; the executable prints `{"values":[8]}` for input `7`.
 
+To inspect and reuse the checked optimized flow artifact:
+
+```sh
+python3.12 catlang.py flow-optimize examples/flow-branch-fold.df --output /tmp/diagram-branch.flow.json
+python3.12 catlang.py flow-check /tmp/diagram-branch.flow.json
+python3.12 catlang.py flow-native-build /tmp/diagram-branch.flow.json /tmp/diagram-branch --no-diagram-fold
+/tmp/diagram-branch 7
+```
+
 ## Install from the release ZIP
 
-The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha21.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha22.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-mkdir -p diagram-alpha21-zip
-unzip -q diagram-github-v3.10.0-alpha21.zip -d diagram-alpha21-zip
-cd diagram-alpha21-zip/diagram
+mkdir -p diagram-alpha22-zip
+unzip -q diagram-github-v3.10.0-alpha22.zip -d diagram-alpha22-zip
+cd diagram-alpha22-zip/diagram
 python3.12 catlang.py --version
 ```

@@ -1,0 +1,80 @@
+// Per-block constant analysis over a typed Diagram instruction algebra.
+// Input: {params: Int, ops: [Instr]}.
+// Output: [{folded:Bool,known:Bool,value:Int,left:Int,right:Int}], one row per instruction.
+pub type Instr = ConstInt(Int) | ConstBool(Bool) | Add(Int,Int) | Sub(Int,Int)
+  | Mul(Int,Int) | Neg(Int) | Inc(Int) | Dec(Int) | Double(Int)
+  | Div(Int,Int) | Mod(Int,Int) | Eq(Int,Int) | EqInt(Int,Int)
+  | Lt(Int,Int) | Le(Int,Int) | Gt(Int,Int) | Ge(Int,Int)
+  | Not(Int) | Opaque;
+let view op = match op with
+  | ConstInt(n) -> {tag=0,a=0,b=0,literal=n}
+  | ConstBool(b) -> {tag=17,a=0,b=0,literal=if b then 1 else 0}
+  | Add(a,b) -> {tag=1,a,b,literal=0}
+  | Sub(a,b) -> {tag=2,a,b,literal=0}
+  | Mul(a,b) -> {tag=3,a,b,literal=0}
+  | Neg(a) -> {tag=4,a,b=0,literal=0}
+  | Inc(a) -> {tag=5,a,b=0,literal=0}
+  | Dec(a) -> {tag=6,a,b=0,literal=0}
+  | Double(a) -> {tag=7,a,b=0,literal=0}
+  | Div(a,b) -> {tag=8,a,b,literal=0}
+  | Mod(a,b) -> {tag=9,a,b,literal=0}
+  | Eq(a,b) -> {tag=10,a,b,literal=0}
+  | EqInt(a,b) -> {tag=11,a,b,literal=0}
+  | Lt(a,b) -> {tag=12,a,b,literal=0}
+  | Le(a,b) -> {tag=13,a,b,literal=0}
+  | Gt(a,b) -> {tag=14,a,b,literal=0}
+  | Ge(a,b) -> {tag=15,a,b,literal=0}
+  | Not(a) -> {tag=16,a,b=0,literal=0}
+  | Opaque -> {tag= -1,a=0,b=0,literal=0}
+end in
+let unknown = {folded=false, known=false, value=0, left=0, right=0} in
+let rec lookup xs n = match xs with
+  | [] -> unknown
+  | [x, ..tail] -> if n == 0 then x else lookup(tail, n - 1)
+end in
+let rec seed n facts = if n <= 0 then facts else seed(n - 1, [unknown, ..facts]) in
+let rec reverse xs acc = match xs with
+  | [] -> acc
+  | [x, ..tail] -> reverse(tail, [x, ..acc])
+end in
+let decide op facts register =
+  if op.tag == 0 then
+    if op.literal >= -9223372036854775808 && op.literal <= 9223372036854775807
+    then {folded=false, known=true, value=op.literal, left=0, right=0} else unknown
+  else if op.tag == 17 then {folded=false, known=true, value=op.literal, left=0, right=0}
+  else if op.tag < 1 || op.tag > 16 then unknown
+  else
+    let left = lookup(facts, register - 1 - op.a) in
+    let right = lookup(facts, register - 1 - op.b) in
+    let unary = (op.tag >= 4 && op.tag <= 7) || op.tag == 16 in
+    if not(left.known) || (not(unary) && not(right.known)) then unknown
+    else if (op.tag == 8 || op.tag == 9) && right.value == 0 then unknown
+    else
+      let value =
+        if op.tag == 1 then left.value + right.value else
+        if op.tag == 2 then left.value - right.value else
+        if op.tag == 3 then left.value * right.value else
+        if op.tag == 4 then -left.value else
+        if op.tag == 5 then left.value + 1 else
+        if op.tag == 6 then left.value - 1 else
+        if op.tag == 7 then left.value * 2 else
+        if op.tag == 8 then left.value / right.value else
+        if op.tag == 9 then left.value % right.value else
+        if op.tag == 10 then if left.value == right.value then 1 else 0 else
+        if op.tag == 11 then if left.value == right.value then 1 else 0 else
+        if op.tag == 12 then if left.value < right.value then 1 else 0 else
+        if op.tag == 13 then if left.value <= right.value then 1 else 0 else
+        if op.tag == 14 then if left.value > right.value then 1 else 0 else
+        if op.tag == 15 then if left.value >= right.value then 1 else 0 else
+        if left.value == 0 then 1 else 0
+      in
+      if value < -9223372036854775808 || value > 9223372036854775807
+      then unknown else {folded=true, known=true, value=value, left=left.value, right=right.value}
+in
+let rec walk ops facts register acc = match ops with
+  | [] -> reverse(acc, [])
+  | [op, ..tail] ->
+      let result = decide(view(op), facts, register) in
+      walk(tail, [result, ..facts], register + 1, [result, ..acc])
+end in
+fun input -> walk(input.ops, seed(input.params, []), input.params, [])

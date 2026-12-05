@@ -1,7 +1,7 @@
 """Constant propagation in Diagram, with a native Diagram arithmetic check.
 
 Python marshals checked flow IR to and from Diagram values. The per-block
-analysis itself is compiler/propagate.df. Candidate arithmetic is cross-checked
+analysis itself is compiler/propagate_typed.df. Candidate arithmetic is cross-checked
 against a trusted native build of compiler/scalar_fold.df before replacement.
 """
 from __future__ import annotations
@@ -22,12 +22,17 @@ from modules import ModuleLoader, evaluate, prepare, with_arguments
 from native import fits
 
 ROOT = Path(__file__).resolve().parent
-ANALYSIS = ROOT / 'compiler' / 'propagate.df'
+ANALYSIS = ROOT / 'compiler' / 'propagate_typed.df'
 KERNEL = ROOT / 'compiler' / 'scalar_fold.df'
 OPCODES = {'add': 0, 'sub': 1, 'mul': 2, 'neg': 3, 'inc': 4,
            'dec': 5, 'double': 6, 'div_int': 7, 'mod_int': 8,
            'eq': 9, 'eq_int': 10, 'lt_int': 11, 'le_int': 12,
            'gt_int': 13, 'ge_int': 14, 'not': 15}
+CONSTRUCTORS = {'add': 'Add', 'sub': 'Sub', 'mul': 'Mul', 'neg': 'Neg',
+                'inc': 'Inc', 'dec': 'Dec', 'double': 'Double',
+                'div_int': 'Div', 'mod_int': 'Mod', 'eq': 'Eq',
+                'eq_int': 'EqInt', 'lt_int': 'Lt', 'le_int': 'Le',
+                'gt_int': 'Gt', 'ge_int': 'Ge', 'not': 'Not'}
 MAX_BLOCK_OPS = 128
 MAX_ANALYSIS_BLOCKS = 32
 MAX_ATTEMPTS = 256
@@ -35,13 +40,12 @@ MAX_ATTEMPTS = 256
 
 def _record(op):
     if op[0] == 'const' and type(op[1]) is int:
-        return {'tag': 0, 'a': 0, 'b': 0, 'literal': op[1]}
+        return {'constructor': 'ConstInt', 'fields': [op[1]]}
     if op[0] == 'const' and type(op[1]) is bool:
-        return {'tag': 17, 'a': 0, 'b': 0, 'literal': int(op[1])}
-    if op[0] in OPCODES:
-        return {'tag': OPCODES[op[0]] + 1, 'a': op[1],
-                'b': op[2] if len(op) > 2 else 0, 'literal': 0}
-    return {'tag': -1, 'a': 0, 'b': 0, 'literal': 0}
+        return {'constructor': 'ConstBool', 'fields': [op[1]]}
+    if op[0] in CONSTRUCTORS:
+        return {'constructor': CONSTRUCTORS[op[0]], 'fields': op[1:]}
+    return {'constructor': 'Opaque', 'fields': []}
 
 
 def _proposals(analysis, block):

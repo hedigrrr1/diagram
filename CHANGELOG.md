@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha22
+
+- Give the Diagram constant propagation pass a public `Instr` algebraic type instead of numeric instruction tags at its host boundary.
+- Add `flow-optimize` for `.df`, `.cat` or checked flow JSON, emitting canonical validated flow JSON to stdout or an atomic output file.
+- Share source loading across flow build commands and test deterministic artifacts, graph definitions and optimized native execution.
+
 ## 3.10.0-alpha21
 
 - Extend the Diagram-authored constant analysis to Boolean literals, integer comparisons and `not`.
