@@ -19,7 +19,7 @@
     },
     {
       "name": "keyword.control",
-      "match": "\\b(?:import|as|type|let|rec|in|fun|if|then|else|match|with|end)\\b"
+      "match": "\\b(?:import|as|type|let|rec|and|in|fun|if|then|else|match|with|end)\\b"
     },
     {
       "name": "constant.language.boolean",
@@ -35,7 +35,7 @@
     },
     {
       "name": "keyword.operator",
-      "match": ">>|\\*\\*|->|==|[+*=\\-|]"
+      "match": "->|==|!=|<=|>=|&&|\\|\\||\\.\\.|[+*/%=<>|\\-]"
     },
     {
       "name": "entity.name.function",

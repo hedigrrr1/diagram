@@ -6,9 +6,10 @@ General recursion is explicitly marked `rec`, fuel-bounded by the evaluator.
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from collections import namedtuple
+from record_types import Record, RecordType, record_type
 import re
 import json
+import operator
 from core import Diagram, DiagramError, Machine, optimize, TYPES
 
 
@@ -29,9 +30,45 @@ class Scheme:
 INT=Ty('Int'); BOOL=Ty('Bool'); TEXT=Ty('Text'); UNIT=Ty('Unit')
 def arrow(a,b): return Ty('->',(a,b))
 def pair(a,b): return Ty('Pair',(a,b))
+def list_type(item): return Ty('#list', (item,))
+def structural_pattern(pattern):
+    tag = pattern[0]
+    if tag in ('bind', 'wild'):
+        return True
+    if tag == 'pair':
+        return all(structural_pattern(part) for part in pattern[1:])
+    if tag == 'record':
+        return all(structural_pattern(part) for _, part in pattern[1])
+    return False
+
 def hom(a,b): return Ty('Hom',(a,b))
 def plan_type(a,b): return Ty('Plan',(a,b))
-def free(t): return {t.id} if isinstance(t,Var) else set().union(*(free(x) for x in t.args))
+def children(t):
+    if isinstance(t, RecordType):
+        fields = tuple(v for _, v in t.fields)
+        return fields if t.tail is None else fields + (t.tail,)
+    return t.args
+
+
+def map_children(t, fn):
+    if isinstance(t, RecordType):
+        return t.map_types(fn)
+    return Ty(t.name, tuple(fn(child) for child in t.args))
+
+
+def free(t):
+    return {t.id} if isinstance(t,Var) else set().union(*(free(x) for x in children(t)))
+
+
+def lookup_path(name, env):
+    parts = name.split('.')
+    # A lexical binding shadows a module alias. Qualified .cat imports are
+    # stored as complete names in the old module format.
+    for count in range(1, len(parts) + 1):
+        prefix = '.'.join(parts[:count])
+        if prefix in env:
+            return env[prefix], parts[count:]
+    raise DiagramError(f'unbound name {name}')
 
 
 class Infer:
@@ -42,7 +79,7 @@ class Infer:
         if isinstance(t,Var):
             if t.id not in self.sub: return t
             self.sub[t.id]=self.apply(self.sub[t.id]); return self.sub[t.id]
-        return Ty(t.name,tuple(self.apply(a) for a in t.args))
+        return map_children(t, self.apply)
     def unify(self,a,b):
         a=self.apply(a); b=self.apply(b)
         if a==b: return
@@ -50,13 +87,59 @@ class Infer:
             if a.id in free(b): raise DiagramError('infinite type (occurs check)')
             self.sub[a.id]=b; return
         if isinstance(b,Var): self.unify(b,a); return
+        if isinstance(a, RecordType) and isinstance(b, RecordType):
+            self.unify_records(a, b)
+            return
+        if isinstance(a, RecordType) or isinstance(b, RecordType):
+            raise DiagramError(f'type mismatch: {pretty(a)} versus {pretty(b)}')
         if a.name!=b.name or len(a.args)!=len(b.args): raise DiagramError(f'type mismatch: {pretty(a)} versus {pretty(b)}')
         for x,y in zip(a.args,b.args): self.unify(x,y)
+    def unify_records(self, a, b):
+        left, right = dict(a.fields), dict(b.fields)
+        for key in sorted(left.keys() & right.keys()):
+            self.unify(left[key], right[key])
+        only_left = [(k, t) for k, t in a.fields if k not in right]
+        only_right = [(k, t) for k, t in b.fields if k not in left]
+        if (only_left and b.tail is None) or (only_right and a.tail is None):
+            missing = only_left if b.tail is None and only_left else only_right
+            raise DiagramError('missing record field: ' + missing[0][0])
+        if a.tail == b.tail:
+            if only_left or only_right:
+                raise DiagramError('incompatible record fields on the same row')
+            return
+        if a.tail is None:
+            self.unify(b.tail, record_type(only_left))
+        elif b.tail is None:
+            self.unify(a.tail, record_type(only_right))
+        elif not only_left and not only_right:
+            self.unify(a.tail, b.tail)
+        else:
+            rest = self.fresh()
+            self.unify(a.tail, record_type(only_right, rest))
+            self.unify(b.tail, record_type(only_left, rest))
+
+    def select(self, t, label):
+        field = self.fresh()
+        self.unify(t, record_type([(label, field)], self.fresh()))
+        return self.apply(field)
+
+    def annotation(self, ast, variables=None):
+        name, args = ast
+        if name == '{}':
+            return record_type((key, self.annotation(t, variables)) for key, t in args)
+        if variables and name in variables:
+            if args:
+                raise DiagramError('higher-kinded variables not supported')
+            return variables[name]
+        if self.arities.get(name) != len(args):
+            raise DiagramError(f'unknown type or wrong arity {name}')
+        return Ty(name, tuple(self.annotation(t, variables) for t in args))
+
     def instance(self,s):
         m={v:self.fresh() for v in s.vars}
         def go(t):
             if isinstance(t,Var): return m[t.id] if t.id in m else self.apply(t)
-            return Ty(t.name,tuple(go(x) for x in t.args))
+            return map_children(t, go)
         return go(s.type)
     def generalize(self,env,t):
         t=self.apply(t)
@@ -64,7 +147,7 @@ class Infer:
             # Generalized variables are bound; never follow their old substitutions.
             def walk(x):
                 if isinstance(x,Var): return set() if x.id in s.vars else free(self.apply(x))
-                return set().union(*(walk(y) for y in x.args))
+                return set().union(*(walk(y) for y in children(x)))
             return walk(s.type)-s.vars
         bound=set().union(*(envfree(s) for s in env.values()))
         return Scheme(frozenset(free(t)-bound),t)
@@ -72,15 +155,44 @@ class Infer:
         tag=e[0]
         if tag=='lit': return {int:INT,bool:BOOL,str:TEXT,type(None):UNIT}[type(e[1])]
         if tag=='var':
-            if e[1] not in env: raise DiagramError(f'unbound name {e[1]}')
-            return self.instance(env[e[1]])
+            binding, labels = lookup_path(e[1], env)
+            t = self.instance(binding)
+            for label in labels:
+                t = self.select(t, label)
+            return t
+        if tag == 'list':
+            item = self.fresh()
+            for expr in e[1]:
+                self.unify(item, self.infer(expr, env, ctors))
+            if e[2] is not None:
+                self.unify(list_type(item), self.infer(e[2], env, ctors))
+            return list_type(self.apply(item))
+        if tag == 'record':
+            return record_type((key, self.infer(expr, env, ctors)) for key, expr in e[1])
+        if tag == 'field':
+            return self.select(self.infer(e[1], env, ctors), e[2])
+        if tag == 'update':
+            base = self.infer(e[1], env, ctors)
+            for key, expr in e[2]:
+                self.unify(self.select(base, key), self.infer(expr, env, ctors))
+            return self.apply(base)
+        if tag == 'annotate':
+            t = self.annotation(e[2])
+            self.unify(t, self.infer(e[1], env, ctors))
+            return self.apply(t)
         if tag=='pair': return pair(self.infer(e[1],env,ctors),self.infer(e[2],env,ctors))
         if tag=='lam':
-            x=self.fresh(); t=self.infer(e[2],{**env,e[1]:Scheme(frozenset(),x)},ctors); return arrow(self.apply(x),self.apply(t))
+            x=self.annotation(e[3]) if len(e)==4 else self.fresh(); t=self.infer(e[2],{**env,e[1]:Scheme(frozenset(),x)},ctors); return arrow(self.apply(x),self.apply(t))
         if tag=='app':
             f=self.infer(e[1],env,ctors); x=self.infer(e[2],env,ctors); y=self.fresh(); self.unify(f,arrow(x,y)); return self.apply(y)
         if tag=='if':
             self.unify(self.infer(e[1],env,ctors),BOOL); a=self.infer(e[2],env,ctors); b=self.infer(e[3],env,ctors); self.unify(a,b); return self.apply(a)
+        if tag == 'let_pattern':
+            _, pattern, rhs, body = e
+            bindings = {}
+            self.pattern(pattern, self.infer(rhs, env, ctors), bindings, ctors)
+            schemes = {n: self.generalize(env, t) for n, t in bindings.items()}
+            return self.infer(body, {**env, **schemes}, ctors)
         if tag=='let':
             _,name,rhs,body,rec=e
             if rec:
@@ -88,6 +200,15 @@ class Infer:
                 v=self.fresh(); t=self.infer(rhs,{**env,name:Scheme(frozenset(),v)},ctors); self.unify(v,t); t=self.apply(v)
             else: t=self.infer(rhs,env,ctors)
             return self.infer(body,{**env,name:self.generalize(env,t)},ctors)
+        if tag == 'letrec_group':
+            pending = {n: self.fresh() for n, _ in e[1]}
+            inside = {**env, **{n: Scheme(frozenset(), t) for n, t in pending.items()}}
+            for n, rhs in e[1]:
+                if rhs[0] != 'lam':
+                    raise DiagramError('rec requires a function')
+                self.unify(pending[n], self.infer(rhs, inside, ctors))
+            schemes = {n: self.generalize(env, t) for n, t in pending.items()}
+            return self.infer(e[2], {**env, **schemes}, ctors)
         if tag=='match':
             scrut=self.infer(e[1],env,ctors); result=self.fresh()
             for p,body in e[2]:
@@ -104,6 +225,20 @@ class Infer:
         if tag=='lit': self.unify(t,{int:INT,bool:BOOL,str:TEXT,type(None):UNIT}[type(p[1])]); return
         if tag=='pair':
             a,b=self.fresh(),self.fresh(); self.unify(t,pair(a,b)); self.pattern(p[1],a,bindings,ctors); self.pattern(p[2],b,bindings,ctors); return
+        if tag == 'list':
+            item = self.fresh()
+            self.unify(t, list_type(item))
+            for sub in p[1]:
+                self.pattern(sub, item, bindings, ctors)
+            if p[2] is not None:
+                self.pattern(p[2], list_type(item), bindings, ctors)
+            return
+        if tag == 'record':
+            fields = [(key, self.fresh()) for key, _ in p[1]]
+            self.unify(t, record_type(fields, self.fresh() if p[2] else None))
+            for (_, sub), (_, ft) in zip(p[1], fields):
+                self.pattern(sub, ft, bindings, ctors)
+            return
         if tag=='ctor':
             name,ps=p[1:]
             if name not in ctors or len(ps)!=ctors[name][1]: raise DiagramError(f'unknown constructor or wrong pattern arity: {name}')
@@ -120,13 +255,19 @@ def pretty(t):
         if isinstance(x,Var):
             if x.id not in names: names[x.id]="'"+chr(97+len(names)%26)+(str(len(names)//26) if len(names)>=26 else '')
             return names[x.id]
+        if isinstance(x, RecordType):
+            entries = [k + ': ' + go(v) for k, v in x.fields]
+            if x.tail is not None:
+                entries.append('..' + go(x.tail))
+            return '{' + ', '.join(entries) + '}'
         if x.name=='->': return '('+go(x.args[0])+' -> '+go(x.args[1])+')'
+        if x.name=='#list': return '[' + go(x.args[0]) + ']'
         if x.name=='Pair': return '('+go(x.args[0])+', '+go(x.args[1])+')'
         return x.name+('<'+', '.join(map(go,x.args))+'>' if x.args else '')
     return go(t)
 
 
-TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|->|==|[()<>:.,;=|+*\-]')
+TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|->|==|!=|<=|>=|&&|\|\||[(){}\[\]<>:.,;=|+*/%\-]')
 ID=re.compile(r'[A-Za-z_][A-Za-z_0-9]*\Z')
 KW=set('type let rec in fun if then else match with end true false'.split())
 class Parser:
@@ -153,9 +294,80 @@ class Parser:
         a=[fn()]
         while self.take(','): a.append(fn())
         self.expect(end); return tuple(a)
+    def fields(self, parse_value, separator, *, shorthand=None, open_pattern=False):
+        items = []
+        seen = set()
+        if self.take('}'):
+            return (), False
+        while True:
+            if open_pattern and self.take('.'):
+                self.expect('.'); self.expect('}')
+                return tuple(items), True
+            key = self.name()
+            if key in seen:
+                raise DiagramError(f'duplicate record field {key}')
+            seen.add(key)
+            if self.take(separator):
+                value = parse_value()
+            elif shorthand:
+                value = (shorthand, key)
+            else:
+                raise DiagramError(f'expected {separator} after field {key}')
+            items.append((key, value))
+            if not self.take(','):
+                self.expect('}')
+                return tuple(items), False
+
+    def list_items(self, parse_item):
+        items = []
+        if self.take(']'):
+            return 'list', (), None
+        while True:
+            if self.take('.'):
+                self.expect('.')
+                tail = parse_item()
+                self.expect(']')
+                return 'list', tuple(items), tail
+            items.append(parse_item())
+            if not self.take(','):
+                self.expect(']')
+                return 'list', tuple(items), None
+
+    def parameter(self):
+        if not self.take('('):
+            return self.name(), None
+        name = self.name()
+        self.expect(':')
+        ty = self.ty()
+        self.expect(')')
+        return name, ty
+
+    @staticmethod
+    def lambdas(params, body):
+        for name, ty in reversed(params):
+            body = ('lam', name, body) if ty is None else ('lam', name, body, ty)
+        return body
+
     def ty(self):
+        left = self.type_atom()
+        if self.take('->'):
+            return '->', (left, self.ty())
+        return left
+
+    def type_atom(self):
+        if self.take('['):
+            item = self.ty()
+            self.expect(']')
+            return '#list', (item,)
+        if self.take('{'):
+            fields, _ = self.fields(self.ty, ':')
+            return '{}', fields
         if self.take('('):
-            a=self.ty(); self.expect(','); b=self.ty(); self.expect(')'); return ('Pair',(a,b))
+            a = self.ty()
+            if self.take(','):
+                a = ('Pair', (a, self.ty()))
+            self.expect(')')
+            return a
         n=self.name(); args=self.seq(self.ty,'>') if self.take('<') else (); return n,args
     def declaration(self):
         n=self.name(); ps=self.seq(self.name,'>') if self.take('<') else ()
@@ -170,17 +382,38 @@ class Parser:
         e=self.expr(); self.expect('<EOF>'); return ds,e
     def expr(self):
         if self.take('let'):
-            rec=self.take('rec'); n=self.name(); args=[]
-            while self.peek()!='=': args.append(self.name())
-            self.expect('='); rhs=self.expr(); self.expect('in'); body=self.expr()
-            for x in reversed(args): rhs=('lam',x,rhs)
-            return ('let',n,rhs,body,rec)
+            rec = self.take('rec')
+            if not rec and self.peek() in ('{', '('):
+                pattern = self.pattern()
+                if not structural_pattern(pattern):
+                    raise DiagramError('let requires a record or pair of bindings; use match for alternatives')
+                self.expect('=')
+                rhs = self.expr()
+                self.expect('in')
+                return 'let_pattern', pattern, rhs, self.expr()
+            bindings = []
+            while True:
+                name = self.name()
+                params = []
+                while self.peek() != '=':
+                    params.append(self.parameter())
+                self.expect('=')
+                bindings.append((name, self.lambdas(params, self.expr())))
+                if not rec or not self.take('and'):
+                    break
+            self.expect('in')
+            body = self.expr()
+            if len(bindings) == 1:
+                return 'let', name, bindings[0][1], body, rec
+            if len({n for n, _ in bindings}) != len(bindings):
+                raise DiagramError('duplicate name in recursive group')
+            return 'letrec_group', tuple(bindings), body
         if self.take('fun'):
-            args=[self.name()]
-            while self.peek()!='->': args.append(self.name())
-            self.expect('->'); e=self.expr()
-            for x in reversed(args): e=('lam',x,e)
-            return e
+            args = [self.parameter()]
+            while self.peek() != '->':
+                args.append(self.parameter())
+            self.expect('->')
+            return self.lambdas(args, self.expr())
         if self.take('if'):
             c=self.expr(); self.expect('then'); a=self.expr(); self.expect('else'); return ('if',c,a,self.expr())
         if self.take('match'):
@@ -191,30 +424,67 @@ class Parser:
             self.expect('end'); return ('match',e,tuple(cases))
         return self.binary(0)
     def binary(self,minp):
-        x=self.call(); prec={'==':1,'+':2,'-':2,'*':3}; ops={'==':'eq_int','+':'add','-':'sub','*':'mul'}
-        while self.peek() in prec and prec[self.peek()]>=minp:
-            op=self.peek(); self.i+=1; y=self.binary(prec[op]+1); x=('app',('app',('var',ops[op]),x),y)
+        x = self.call()
+        precedence = {'||': 1, '&&': 2, '==': 3, '!=': 3, '<': 3, '<=': 3,
+                      '>': 3, '>=': 3, '+': 4, '-': 4, '*': 5, '/': 5, '%': 5}
+        operations = {'==': 'eq_int', '!=': 'eq_int', '<': 'lt_int', '<=': 'le_int',
+                      '>': 'gt_int', '>=': 'ge_int', '+': 'add', '-': 'sub',
+                      '*': 'mul', '/': 'div_int', '%': 'mod_int'}
+        while self.peek() in precedence and precedence[self.peek()] >= minp:
+            op = self.peek()
+            self.i += 1
+            y = self.binary(precedence[op] + 1)
+            if op == '&&':
+                x = ('if', x, y, ('lit', False))
+            elif op == '||':
+                x = ('if', x, ('lit', True), y)
+            else:
+                x = ('app', ('app', ('var', operations[op]), x), y)
+                if op == '!=':
+                    x = ('app', ('var', 'not'), x)
         return x
     def call(self):
-        e=self.atom()
-        while self.take('('):
-            args=self.seq(self.expr,')')
-            for a in args or (('lit',None),): e=('app',e,a)
-        return e
+        if self.take('-'):
+            return ('app', ('var','neg'), self.call())
+        e = self.atom()
+        while True:
+            if self.take('('):
+                args = self.seq(self.expr, ')')
+                for arg in args or (('lit', None),):
+                    e = ('app', e, arg)
+            elif self.take('.'):
+                label = self.name()
+                e = ('var', e[1] + '.' + label) if e[0]=='var' else ('field', e, label)
+            else:
+                return e
     def atom(self):
+        if self.take('['): return self.list_items(self.expr)
+        if self.take('{'):
+            tok = self.peek()
+            if tok == '}' or (ID.fullmatch(tok) and tok not in KW and self.ts[self.i+1] in ('=', ',', '}')):
+                items, _ = self.fields(self.expr, '=', shorthand='var')
+                return 'record', items
+            base = self.expr()
+            self.expect('with')
+            if self.peek() == '}':
+                raise DiagramError('record update requires at least one field')
+            items, _ = self.fields(self.expr, '=', shorthand='var')
+            return 'update', base, items
         if self.take('('):
             if self.take(')'): return ('lit',None)
             a=self.expr()
             if self.take(','): a=('pair',a,self.expr())
+            if self.take(':'): a=('annotate',a,self.ty())
             self.expect(')'); return a
         t=self.peek()
-        if self.take('-'): return ('app',('var','neg'),self.atom())
         if t.isdigit() or t.startswith('"') or t in ('true','false'):
             self.i+=1; return ('lit',json.loads(t) if not t.isdigit() else int(t))
-        n=self.name()
-        while self.take('.'): n+='.'+self.name()
-        return ('var',n)
+        return ('var',self.name())
     def pattern(self):
+        if self.take('['): return self.list_items(self.pattern)
+        if self.take('{'):
+            fields, opened = self.fields(self.pattern, '=', shorthand='bind', open_pattern=True)
+            return ('record', fields, opened)
         if self.take('_'): return ('wild',)
         if self.take('('):
             if self.take(')'): return ('lit',None)
@@ -225,6 +495,23 @@ class Parser:
         n=self.name()
         if n[0].isupper(): return ('ctor',n,self.seq(self.pattern,')') if self.take('(') else ())
         return ('bind',n)
+
+
+class ListValue:
+    def __iter__(self):
+        node = self
+        while isinstance(node, Cons):
+            yield node.head
+            node = node.tail
+
+
+@dataclass(frozen=True, slots=True)
+class Cons(ListValue):
+    head: object
+    tail: ListValue
+
+
+EMPTY_LIST = ListValue()
 
 
 @dataclass(frozen=True)
@@ -249,7 +536,27 @@ def flat_shape(ts):
     if not ts: return UNIT
     if len(ts)==1: return Ty(ts[0])
     return pair(Ty(ts[0]),flat_shape(ts[1:]))
+def boundary_types(t, allowed):
+    if t == UNIT:
+        return ()
+    if isinstance(t, RecordType):
+        if t.tail is not None:
+            raise DiagramError('graph boundary needs a closed record type')
+        return tuple(leaf for _, field in t.fields for leaf in boundary_types(field, allowed))
+    if isinstance(t, Ty):
+        if t.name == 'Pair' and len(t.args) == 2:
+            return boundary_types(t.args[0], allowed) + boundary_types(t.args[1], allowed)
+        if t.name in allowed and not t.args:
+            return (t.name,)
+    raise DiagramError(f'unsupported graph boundary type {pretty(t)}')
+
+
 def flatten(t,x):
+    if isinstance(t, RecordType):
+        values = dict(x.fields) if isinstance(x, Record) else x
+        if t.tail is not None or type(values) is not dict or set(values) != {k for k, _ in t.fields}:
+            raise DiagramError('record argument does not match boundary fields')
+        return tuple(v for k, field in t.fields for v in flatten(field, values[k]))
     if t==UNIT:
         if x is not None: raise DiagramError('unit argument must be ()')
         return ()
@@ -258,6 +565,10 @@ def flatten(t,x):
         return flatten(t.args[0],x[0])+flatten(t.args[1],x[1])
     return (x,)
 def unflatten(t,it):
+    if isinstance(t, RecordType):
+        if t.tail is not None:
+            raise DiagramError('graph boundary needs a closed record type')
+        return Record(tuple((k, unflatten(field, it)) for k, field in t.fields))
     if t==UNIT: return None
     if t.name=='Pair': return tuple(unflatten(a,it) for a in t.args)
     return next(it)
@@ -271,12 +582,8 @@ class Morphism:
         d=self.graph.validate()
         if any(p.type not in ('Int','Bool','Text') for p in d.inputs+d.outputs+tuple(p for n in d.nodes for p in n.outputs)) or d.orders or any(f.locations for f in d.effects().values()):
             raise DiagramError('only pure Int/Bool/Text diagrams can enter unrestricted functional language')
-        def leaves(t):
-            if t==UNIT: return ()
-            if t.name=='Pair' and len(t.args)==2: return leaves(t.args[0])+leaves(t.args[1])
-            if t in (INT,BOOL,TEXT): return (t.name,)
-            raise DiagramError('invalid morphism shape')
-        if leaves(self.source)!=d.domain or leaves(self.target)!=d.codomain: raise DiagramError('morphism shape does not match diagram boundary')
+        if boundary_types(self.source, ('Int','Bool','Text')) != d.domain or boundary_types(self.target, ('Int','Bool','Text')) != d.codomain:
+            raise DiagramError('morphism shape does not match diagram boundary')
     @staticmethod
     def import_diagram(d):
         return Morphism(d,flat_shape(d.domain),flat_shape(d.codomain))
@@ -302,14 +609,7 @@ class Plan:
 
     def __post_init__(self):
         d = self.graph.validate()
-        def leaves(t):
-            if t == UNIT: return ()
-            if isinstance(t, Ty) and t.name == 'Pair' and len(t.args) == 2:
-                return leaves(t.args[0]) + leaves(t.args[1])
-            if isinstance(t, Ty) and t.name in TYPES and not t.args:
-                return (t.name,)
-            raise DiagramError('invalid plan boundary shape')
-        if leaves(self.source) != d.domain or leaves(self.target) != d.codomain:
+        if boundary_types(self.source, TYPES) != d.domain or boundary_types(self.target, TYPES) != d.codomain:
             raise DiagramError('plan shape does not match diagram boundary')
 
     @staticmethod
@@ -335,7 +635,7 @@ class Plan:
 
 
 def setup(decls,diagrams):
-    inf=Infer(); env={}; vals={}; ctors={}; arities={**{t:0 for t in TYPES},'Unit':0,'Pair':2,'Hom':2,'Plan':2}
+    inf=Infer(); env={}; vals={}; ctors={}; arities={**{t:0 for t in TYPES},'Unit':0,'Pair':2,'Hom':2,'Plan':2,'#list':1,'->':2}
     def mono(name,t,v): env[name]=Scheme(frozenset(),t); vals[name]=v
     def poly(name,t,v): env[name]=Scheme(frozenset(free(t)),t); vals[name]=v
     def arrows(*ts):
@@ -343,6 +643,16 @@ def setup(decls,diagrams):
         for a in reversed(ts[:-1]): t=arrow(a,t)
         return t
     for n,fn in [('add',lambda a,b:a+b),('sub',lambda a,b:a-b),('mul',lambda a,b:a*b)]: mono(n,arrows(INT,INT,INT),Builtin(fn,2))
+    for n, fn in [('lt_int', operator.lt), ('le_int', operator.le),
+                  ('gt_int', operator.gt), ('ge_int', operator.ge)]:
+        mono(n, arrows(INT, INT, BOOL), Builtin(fn, 2))
+    def quotient(op):
+        def run(a, b):
+            if b == 0: raise DiagramError('integer division by zero')
+            return op(a, b)
+        return Builtin(run, 2)
+    mono('div_int', arrows(INT, INT, INT), quotient(operator.floordiv))
+    mono('mod_int', arrows(INT, INT, INT), quotient(operator.mod))
     mono('eq_int',arrows(INT,INT,BOOL),Builtin(lambda a,b:a==b,2)); mono('neg',arrow(INT,INT),Builtin(lambda a:-a,1)); mono('not',arrow(BOOL,BOOL),Builtin(lambda a:not a,1))
     a,b,c,d=(inf.fresh() for _ in range(4))
     poly('fst',arrow(pair(a,b),a),Builtin(lambda x:x[0],1)); poly('snd',arrow(pair(a,b),b),Builtin(lambda x:x[1],1))
@@ -364,18 +674,12 @@ def setup(decls,diagrams):
     for n,ps,cs in decls:
         if n in arities or not n[0].isupper() or len(set(ps))!=len(ps): raise DiagramError(f'invalid type declaration {n}')
         arities[n]=len(ps)
+    inf.arities = arities
     for n,ps,cs in decls:
         variables={p:inf.fresh() for p in ps}; result=Ty(n,tuple(variables.values()))
-        def ty(ast):
-            name,args=ast
-            if name in variables:
-                if args: raise DiagramError('higher-kinded variables not supported')
-                return variables[name]
-            if name not in arities or len(args)!=arities[name]: raise DiagramError(f'unknown type or wrong arity {name}')
-            return Ty(name,tuple(map(ty,args)))
         for c,ts in cs:
             if c in env or not c[0].isupper(): raise DiagramError(f'invalid or duplicate constructor {c}')
-            args=tuple(map(ty,ts)); t=arrows(*args,result); v=Builtin(lambda *xs,c=c:Data(c,xs),len(args)) if args else Data(c,())
+            args=tuple(inf.annotation(t, variables) for t in ts); t=arrows(*args,result); v=Builtin(lambda *xs,c=c:Data(c,xs),len(args)) if args else Data(c,())
             poly(c,t,v); ctors[c]=(env[c],len(args))
     return inf,env,vals,ctors
 
@@ -388,6 +692,30 @@ def match(p,x):
     if tag=='pair':
         if not isinstance(x,tuple) or len(x)!=2: return None
         ps,vs=p[1:],x
+    elif tag == 'list':
+        if not isinstance(x, ListValue):
+            return None
+        ps = list(p[1])
+        vs = []
+        for _ in ps:
+            if not isinstance(x, Cons):
+                return None
+            vs.append(x.head)
+            x = x.tail
+        if p[2] is None:
+            if x is not EMPTY_LIST: return None
+        else:
+            ps.append(p[2]); vs.append(x)
+    elif tag == 'record':
+        if not isinstance(x, Record):
+            return None
+        values = dict(x.fields)
+        if not p[2] and len(p[1]) != len(values):
+            return None
+        if any(key not in values for key, _ in p[1]):
+            return None
+        ps = [pat for _, pat in p[1]]
+        vs = [values[key] for key, _ in p[1]]
     else:
         if not isinstance(x,Data) or p[1]!=x.name or len(p[2])!=len(x.fields): return None
         ps,vs=p[2],x.fields
@@ -408,7 +736,33 @@ class Evaluator:
             if self.fuel<0: raise DiagramError('evaluation fuel exhausted')
             tag=e[0]
             if tag=='lit': return e[1]
-            if tag=='var': return env[e[1]]
+            if tag == 'var':
+                value, labels = lookup_path(e[1], env)
+                for label in labels:
+                    value = value.get(label)
+                return value
+            if tag == 'list':
+                items = [self.eval(expr, env) for expr in e[1]]
+                tail = self.eval(e[2], env) if e[2] is not None else EMPTY_LIST
+                for value in reversed(items):
+                    tail = Cons(value, tail)
+                return tail
+            if tag == 'record':
+                return Record(tuple((key, self.eval(expr, env)) for key, expr in e[1]))
+            if tag == 'field':
+                return self.eval(e[1], env).get(e[2])
+            if tag == 'update':
+                base = self.eval(e[1], env)
+                return base.updated((key, self.eval(expr, env)) for key, expr in e[2])
+            if tag == 'annotate':
+                e = e[1]
+                continue
+            if tag == 'letrec_group':
+                group = {name: self.eval(rhs, env) for name, rhs in e[1]}
+                for fn in group.values():
+                    fn.env.update(group)
+                e, env = e[2], {**env, **group}
+                continue
             if tag=='pair': return self.eval(e[1],env),self.eval(e[2],env)
             if tag=='lam': return Closure(e[1],e[2],dict(env))
             if tag=='app':
@@ -416,6 +770,13 @@ class Evaluator:
                 if isinstance(f,Builtin): return f.call(x)
                 if not isinstance(f,Closure): raise DiagramError('not a function')
                 e,env=f.body,{**f.env,f.arg:x}; continue
+            if tag == 'let_pattern':
+                _, pattern, rhs, body = e
+                bindings = match(pattern, self.eval(rhs, env))
+                if bindings is None:
+                    raise DiagramError('value does not match let pattern')
+                env, e = {**env, **bindings}, body
+                continue
             if tag=='let':
                 _,name,rhs,body,rec=e
                 val=self.eval(rhs,env)
@@ -443,6 +804,8 @@ def execute(source,diagrams=None,fuel=100000):
     except RecursionError as exc: raise DiagramError('non-tail recursion exceeded host stack') from exc
 
 def encode(x):
+    if isinstance(x,ListValue): return [encode(v) for v in x]
+    if isinstance(x,Record): return {k:encode(v) for k,v in x.fields}
     if isinstance(x,Data): return {'constructor':x.name,'fields':[encode(v) for v in x.fields]}
     if isinstance(x,Plan): return {'plan':x.graph.name,'type':pretty(plan_type(x.source,x.target)),'effects':x.effects(),'graph':x.graph.serialize()}
     if isinstance(x,Morphism): return {'morphism':x.graph.name,'type':pretty(hom(x.source,x.target)),'graph':x.graph.serialize()}

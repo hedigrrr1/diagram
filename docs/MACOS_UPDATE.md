@@ -1,57 +1,48 @@
-# Update Diagram on macOS
+# Update Diagram to 3.10.0-alpha1 on macOS
 
-The release ZIP contains a single `diagram/` directory ready for the root of `mrb-eel/diagram`. Save it in `~/Downloads`. Choose the procedure for the folder you already have.
+Save `diagram-github-v3.10.0-alpha1.zip` in `~/Downloads`. It contains one `diagram/` directory with the source tree and GitHub workflows for `mrb-eel/diagram`. The commands below use Python 3.12.
 
-## Existing Git checkout at ~/Downloads/diagram
+## Update an existing Git checkout
 
-Inspect the current branch, remote and local changes first. Commit or stash any work you want to keep separate. The following commands stage the new files in a temporary directory, preview the copy and preserve your Git history.
+From Terminal, check the current branch, local edits and remote. Save any local work you want to keep before applying the update. Then extract to a temporary directory and preview changes by file content.
 
 ```sh
 cd ~/Downloads/diagram
 git status --short --branch
 git remote -v
 stage=$(mktemp -d)
-unzip -q ~/Downloads/diagram-github-v3.9.0-alpha3.zip -d "$stage"
-rsync -ain "$stage/diagram/" ./
+unzip -q ~/Downloads/diagram-github-v3.10.0-alpha1.zip -d "$stage"
+rsync -acni --exclude=.git/ "$stage/diagram/" ./
 ```
 
-After reviewing the preview, copy the files and inspect the resulting change. The copy adds and updates files and leaves any local extras in place.
+In the same Terminal window, apply the reviewed files. This updates the checkout in place, preserves Git history and keeps files that exist only in your checkout.
 
 ```sh
-cd ~/Downloads/diagram
-rsync -ai "$stage/diagram/" ./
+rsync -aci --exclude=.git/ "$stage/diagram/" ./
 git status --short
 git diff --stat
-python3.12 catlang.py --version
-python3.12 catlang.py project-verify
 ```
 
-## Fresh extraction
+## Install from the ZIP into a fresh folder
 
-If `~/Downloads/diagram` is an earlier unpacked ZIP, rename that folder in Finder to keep it as a backup. With the destination free, run
+If `~/Downloads/diagram` is an earlier unpacked release, rename it in Finder to keep a backup. With the destination free, extract the ZIP.
 
 ```sh
 cd ~/Downloads
-unzip -q diagram-github-v3.9.0-alpha3.zip
+unzip -q diagram-github-v3.10.0-alpha1.zip
+cd ~/Downloads/diagram
+```
+
+## Run the updated language
+
+```sh
 cd ~/Downloads/diagram
 python3.12 catlang.py --version
 python3.12 catlang.py project-verify
+python3.12 catlang.py fun examples/records/invoice.df --engine vm \
+  --args '[[{"quantity":2,"price":3},{"quantity":1,"price":8}]]'
+python3.12 -m unittest discover -s tests -p test_collections.py -q
+python3.12 -m unittest discover -s tests -p test_functional_vm.py -q
 ```
 
-## Reproduce the checks
-
-The scalar interpreter uses Python. The Lean backend needs Elan and the version pinned in `lean-toolchain`. The complete RV64 tests need a RISC-V capable Clang, LLD, and QEMU. Install missing tools with Homebrew, then run these commands in `~/Downloads/diagram`. The two RPC integration tests use loopback sockets.
-
-```sh
-brew install elan-init llvm lld qemu
-cd ~/Downloads/diagram
-lake build
-lean proofs/Core.lean
-export RISCV_CLANG="$(brew --prefix llvm)/bin/clang"
-export RISCV_LLD="$(brew --prefix lld)/bin/ld.lld"
-python3.12 -m unittest discover -s tests -q
-python3.12 scripts/verify_rv64_source.py --mode all
-python3.12 scripts/verify_rv64_images.py --mode all
-```
-
-See [checked semantics](CHECKED_SEMANTICS.md) for compiler, scheduler and rollback examples.
+The version command prints `diagram-language 3.10.0-alpha1`. The invoice returns line amounts `[6,8]` and a total of `14`. Open `docs/FUNCTIONAL_LANGUAGE.md` in the extracted folder for the inventory example and the commands to compile and run a record function as a graph.

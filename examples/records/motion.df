@@ -1,0 +1,4 @@
+import "@std/vector2.df" as vec;
+
+// Advance an object by two ticks, leaving its other fields intact.
+fun entity -> {entity with position = vec.add(entity.position, vec.scale(entity.velocity, 2))}

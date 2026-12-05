@@ -9,8 +9,8 @@ import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
-from core import DiagramError, PRIMITIVES, GENERIC, TYPES
-from functional import pretty, setup, KW
+from core import DiagramError, PRIMITIVES, GENERIC, TYPES, LANGUAGE_VERSION
+from functional import pretty, setup, KW, RecordType
 from modules import ModuleLoader, split_imports
 from syntax import Parser as CatParser
 
@@ -120,7 +120,13 @@ class Server:
                 imports,_=split_imports(source)
                 for request,alias in imports:
                     p=l.resolve(path,request)
-                    if p.suffix=='.df': names[alias]=pretty(l.functional(p).type)
+                    if p.suffix=='.df':
+                        def export(name, t):
+                            names[name] = pretty(t)
+                            if isinstance(t, RecordType):
+                                for key, field in t.fields:
+                                    export(f'{name}.{key}', field)
+                        export(alias, l.functional(p).type)
                     elif p.suffix=='.cat':
                         from functional import Morphism,Plan,hom,plan_type
                         for n,d in l.cat(p).items():
@@ -162,7 +168,7 @@ class Server:
             self.initialized=True
             self.reply(i,{'capabilities':{'textDocumentSync':{'openClose':True,'change':1,'save':True},
                          'completionProvider':{'triggerCharacters':['.']},'hoverProvider':True},
-                         'serverInfo':{'name':'Diagram','version':'3.1.0-alpha1'}}); return
+                         'serverInfo':{'name':'Diagram','version':LANGUAGE_VERSION}}); return
         if not self.initialized:
             if has_id: self.error(i,-32002,'server not initialized')
             return

@@ -1,0 +1,11 @@
+// Each loop calls its successor in tail position.
+let rec fold f acc xs = match xs with
+    [] -> acc
+  | [x, ..tail] -> fold(f, f(acc, x), tail)
+end in
+let rev xs = fold(fun acc x -> [x, ..acc], [], xs) in
+let map f xs = rev(fold(fun acc x -> [f(x), ..acc], [], xs)) in
+let filter f xs = rev(fold(fun acc x -> if f(x) then [x, ..acc] else acc, [], xs)) in
+let length xs = fold(fun n x -> n + 1, 0, xs) in
+let append xs ys = fold(fun acc x -> [x, ..acc], ys, rev(xs)) in
+{fold, rev, map, filter, length, append}

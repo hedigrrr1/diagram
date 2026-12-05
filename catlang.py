@@ -6,7 +6,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path as DiskPath
 import sys
-from core import DiagramError, Permit, Path, File, Machine, optimize
+from core import DiagramError, Permit, Path, File, Machine, optimize, LANGUAGE_VERSION
 from modules import compile_file, ModuleLoader, split_imports
 from effects import Cell, Outcome, Fragment
 from permissions import Rights, Authority
@@ -85,7 +85,7 @@ def snapshot(m):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
-    p.add_argument('--version', action='version', version='diagram-language 3.9.0-alpha3')
+    p.add_argument('--version', action='version', version=f'diagram-language {LANGUAGE_VERSION}')
     subs = p.add_subparsers(dest='command', required=True)
     for cmd in ('list', 'check', 'inspect', 'cost', 'dot', 'deps', 'effects', 'symbolic', 'rewrite', 'run', 'debug'):
         a = subs.add_parser(cmd)
@@ -109,6 +109,10 @@ def main(argv=None):
     for cmd in ('fun','fun-check','lower','plan-export'):
         a=subs.add_parser(cmd,help='pure functional frontend')
         a.add_argument('source',help='functional expression file (.df)')
+        if cmd=='fun':
+            a.add_argument('--args',help='apply the exported function to a JSON array of arguments')
+            a.add_argument('--engine', choices=('interpreter','vm'), default='interpreter',
+                           help='evaluate directly or compile to the functional stack VM')
         a.add_argument('--import',dest='imports',action='append',nargs=2,default=[],metavar=('FILE','NAME'),help='import a named pure diagram')
         a.add_argument('--plan',dest='plans',action='append',nargs=2,default=[],metavar=('FILE','NAME'),help='import resource-aware diagram code, not a running resource')
         a.add_argument('--fuel',type=int,default=100000)
@@ -378,16 +382,22 @@ def main(argv=None):
                 declarations=compile_file(file)
                 if name in ds or name not in declarations: raise DiagramError(f'invalid or duplicate import {name}')
                 ds[name]=Plan.import_diagram(declarations[name])
-            if args.command=='lower':
-                from lower import lower
-                imports,source=split_imports(DiskPath(args.source).read_text(encoding='utf-8'))
-                if imports: raise DiagramError('source imports are not yet supported by lowering; use --import for pure diagrams')
-                show(lower(source,ds,fuel=args.fuel).graph.serialize())
-                return 0
             u=ModuleLoader.for_file(args.source).functional(args.source,ds)
+            if args.command=='lower':
+                from lower import lower_unit
+                show(lower_unit(u,fuel=args.fuel).graph.serialize())
+                return 0
+            if args.command=='fun' and args.args is not None:
+                from modules import with_arguments
+                def unique_fields(pairs):
+                    obj = dict(pairs)
+                    if len(obj) != len(pairs): raise DiagramError('duplicate field in JSON argument')
+                    return obj
+                u = with_arguments(u, json.loads(args.args, object_pairs_hook=unique_fields))
             if args.command=='fun-check': print(pretty(u.type))
             else:
-                t,v=u.type,evaluate(u,args.fuel)
+                engine = args.engine if args.command == 'fun' else 'interpreter'
+                t,v=u.type,evaluate(u,args.fuel,engine=engine)
                 if args.command=='plan-export':
                     if not isinstance(v,Plan): raise DiagramError('plan-export expects a Plan value')
                     show(v.graph.serialize())

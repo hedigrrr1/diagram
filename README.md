@@ -2,21 +2,21 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.9.0-alpha3 adds an executable Lean backend for scalar bytecode.
-It checks register allocation, single consumption and result types. The scheduler
-can export a Lean proof for every ordering within a batch, and the trace checker
-can export a proof for a causal undo. See [checked semantics and runnable examples](docs/CHECKED_SEMANTICS.md).
+Version 3.10.0-alpha1 adds records, finite lists, mutually recursive functions, destructuring and typed callbacks to the functional language. A program can accept a JSON order, transform its line items with an imported library, and return a typed result. The new functional stack VM compiles closures, branches, pattern matches and recursive calls, including non-tail calls. Pure functions on closed records can also compile to typed graphs within the straight-line subset. See the [functional language guide](docs/FUNCTIONAL_LANGUAGE.md).
 
-The implementation includes a Python reference interpreter, a portable scalar bytecode VM and a restricted C backend. It has an explicit diagram frontend (`.cat`), a functional frontend (`.df`), a data-only structured task format (`.json`), and a restricted paired systems frontend (`.dsk`).
+The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 
 ## Getting started
 
-Python 3.10 or later is required. There are no third-party dependencies for the reference interpreter or bytecode VM. Native compilation requires GCC or Clang. On macOS, use a recent Python installation (for example, `python3.12`) instead of the system Python 3.9. Run the following commands from the repository root:
+The reference interpreter and bytecode VM use Python 3.10 or later and the Python standard library. From the extracted `diagram/` directory, run an invoice through the functional VM and a text-and-number example through the graph interpreter.
 
 ```sh
-python3 catlang.py run examples/demo.cat independent --args '[4,"hello"]'
-python3 -m unittest discover -s tests -v
+python3.12 catlang.py fun examples/records/invoice.df --engine vm \
+  --args '[[{"quantity":2,"price":3},{"quantity":1,"price":8}]]'
+python3.12 catlang.py run examples/demo.cat independent --args '[4,"hello"]'
 ```
+
+The invoice yields `{"amounts":[6,8],"total":14}`. The graph yields `[6,"HELLO"]`. To run the focused language checks, use `python3.12 -m unittest discover -s tests -p test_collections.py`. Native compilation requires GCC or Clang. The [macOS guide](docs/MACOS_UPDATE.md) covers updating an existing checkout.
 
 ## Language
 
@@ -43,12 +43,14 @@ $$
 
 For shared-state computations, independent composition is admitted only when the effect analysis establishes noninterference. Wires are used linearly; copying and disposal require explicit operations on unrestricted types.
 
-The command above evaluates `independent` to `[6, "HELLO"]`.
-
-The functional frontend supports polymorphic let bindings, closures, recursion, algebraic data types and pattern matching:
+A functional module exports its final expression. Here the imported library supplies two functions, and record field access infers the fields each invoice line needs.
 
 ```ocaml
-let id x = x in (id(42), id(true))
+import "@std/list.df" as lists;
+let {fold, map, ..} = lists in
+fun lines ->
+    let amounts = map(fun line -> line.quantity * line.price, lines) in
+    {amounts, total = fold(fun sum price -> sum + price, 0, amounts)}
 ```
 
 Pure diagrams can be imported as typed `Hom<A,B>` values and passed to functions. Effectful diagrams can be imported as `Plan<A,B>` values, composed and exported without executing them or capturing live resources. The `lower` command compiles a restricted straight-line functional fragment to the graph representation.
@@ -481,6 +483,6 @@ requires QEMU. See [the language/ABI contract](docs/V39_SEMANTICS.md).
 
 ## Status
 
-Version 3.9.0-alpha3 includes a restricted systems frontend compiling paired resource-aware programs to RV64 guests. It checks ownership transitions and the fixed loan/return protocol; it does not compile arbitrary .cat or .df programs to kernel calls. The v3.8 shared-page model retains its generation-bound loans and state-dependent interference checks. The original shared cells remain kernel-mediated; shared-page mappings are a separate compile-time mode. All 23 supplied prebuilt images and all 23 source-built modes passed QEMU 11.1.4 transcript checks; physical hardware refinement remains open. General virtual allocation, unrestricted executable loading, selective ASID invalidation, general IPC protocols, process priorities, multicore execution and hardware refinement remain open. The separate Python system VM uses static boot processes, exclusive handles, a capability-addressed virtual file store and atomic simulated syscalls. Process creation, path-based persistent filesystems, hardware isolation, real device access and kernel refinement are not implemented in that VM. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O in the reference-language interpreters are simulated; the separate systems fragment targets the experimental kernel ABI. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented. Selected finite model laws have been mechanized in Lean; no verified refinement connects them to the Python or RV64 implementations. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. The scalar C backend remains pure; the separate .dsk backend emits a restricted effectful RV64 fragment. General native functional execution, arbitrary foreign imports and general kernel integration are not implemented. Distributed execution is restricted to trusted loopback RPC for pure scalar services; the capability escrow is a separate simulator. There is no multi-host deployment, authenticated transport, distributed consensus or real remote capability authority.
+The v3.9 systems work includes a restricted systems frontend compiling paired resource-aware programs to RV64 guests. It checks ownership transitions and the fixed loan/return protocol; it does not compile arbitrary .cat or .df programs to kernel calls. The v3.8 shared-page model retains its generation-bound loans and state-dependent interference checks. The original shared cells remain kernel-mediated; shared-page mappings are a separate compile-time mode. In the v3.9 release checks, all 23 supplied prebuilt images and all 23 source-built modes passed QEMU 11.1.4 transcript checks; physical hardware refinement remains open. General virtual allocation, unrestricted executable loading, selective ASID invalidation, general IPC protocols, process priorities, multicore execution and hardware refinement remain open. The separate Python system VM uses static boot processes, exclusive handles, a capability-addressed virtual file store and atomic simulated syscalls. Process creation, path-based persistent filesystems, hardware isolation, real device access and kernel refinement are not implemented in that VM. The task runtime is a finite atomic simulator, not unrestricted concurrent host execution. The explicit diagram frontend supports protected permissions, finite allocation and revocation. The functional frontend manipulates resource-aware code but cannot capture live capabilities or execute effectful closures. Lexical lifetime inference, general effect polymorphism and real OS interfaces are not implemented. Resources and external I/O in the reference-language interpreters are simulated; the separate systems fragment targets the experimental kernel ABI. Rewrite certificates cover the stated scalar fragments; general effectful rewrites, equality saturation and conditional rules are not implemented. Selected finite model laws have been mechanized in Lean; no verified refinement connects them to the Python or RV64 implementations. Category presentations are exposed through JSON and Python, not native functional-language expressions. Proof search is bounded; general algebraic theories, monoidal presentations and effectful interpretations are not supported. The scalar C backend remains pure; the separate .dsk backend emits a restricted effectful RV64 fragment. General native functional execution, arbitrary foreign imports and general kernel integration are not implemented. Distributed execution is restricted to trusted loopback RPC for pure scalar services; the capability escrow is a separate simulator. There is no multi-host deployment, authenticated transport, distributed consensus or real remote capability authority.
 
-The module system currently supports local dependencies rather than a package registry. Functional modules export one value and cannot expose nominal algebraic types. The editor integration is limited to syntax highlighting and basic language-server features.
+A functional module can publish a record of functions and data. Nominal algebraic data types declared by users are private to their defining module. Dependencies are local. The language server offers diagnostics, basic completion and hover, including fields on imported records. See [roadmap status](docs/ROADMAP_STATUS.md) for the remaining language and runtime work.

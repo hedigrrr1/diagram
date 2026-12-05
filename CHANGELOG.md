@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.10.0-alpha1
+
+- Compile checked functional modules to an in-memory stack VM with lexical closures, conditional jumps, pattern matching, tail calls and explicit frames for non-tail calls. Run a program using `fun --engine vm`.
+- Add immutable records, field access and updates, record and pair destructuring, type annotations including callbacks, and inferred functions that accept records with extra fields.
+- Add finite lists with literal, prefix and tail patterns, mutually recursive function groups, integer comparisons, floor division, remainder and short-circuit Boolean operators.
+- Apply functional modules to typed JSON arguments with `fun --args`. Bundle list and vector libraries with invoice, reorder, motion and parity examples.
+- Extend straight-line graph lowering to source imports, closed record boundaries and irrefutable record/pair patterns. Offer completion and hover for fields of imported functional modules.
+- Add focused language regressions. See the [language guide](docs/FUNCTIONAL_LANGUAGE.md) for interpreter and graph examples.
+
 ## 3.9.0-alpha3
 
 - Add an executable Lean register allocator, a linear and typed bytecode checker, and an all-input scalar translation theorem. The public CLI compiles through Lean and can kernel-check a theorem against an existing artifact.

@@ -1,0 +1,5 @@
+import "@std/vector2.df" as vec;
+
+// A closed boundary lets the compiler assign one graph wire to each coordinate.
+fun (state: {position: {x: Int, y: Int}, velocity: {x: Int, y: Int}}) ->
+    let {position, velocity} = state in vec.add(position, velocity)

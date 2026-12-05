@@ -23,7 +23,7 @@ not re-exported; a module can explicitly alias an imported definition with a
 function bodies. The imported graph is inlined, so ownership and effect
 checking still take place on the combined graph. Cyclic imports are rejected.
 
-A `.df` file exports its final expression as a single value. Its top-level
+A `.df` file exports its final expression as a single value. A record can group named functions and data under the import alias. Its top-level
 `let` bindings and constructors are private. A pure graph enters the functional
 frontend as a `Hom`; a resource-bearing or effectful graph enters as a `Plan`.
 
@@ -39,20 +39,24 @@ let pipeline = compose(math.square,math.square) in
 The result is `(true,18)`. Polymorphic imports are independently instantiated
 at each use. Nominal user-defined algebraic types cannot currently cross file
 boundaries; their values may be hidden inside closures whose exported types
-use only the supported public types. Imported functional modules are checked
+use only the supported public types, including structural records and finite lists. Imported functional modules are checked
 without evaluation. When execution is requested, all imports are evaluated
 eagerly, once per evaluation, using the same fuel counter as the entry point.
 An unused import can therefore diverge. Cycles between modules are not allowed.
 
-`fun`, `fun-check`, `plan-export`, and graph-oriented CLI commands support
-source imports. `lower` does not yet lower imported functional modules; the
-original `--import FILE NAME` option for pure diagrams remains available.
+`fun`, `fun-check`, `plan-export` and `lower` resolve source imports. The graph
+compiler specializes imported functional expressions and pure diagrams within
+its straight-line fragment. The `--import FILE NAME` option still imports a
+named pure diagram. See the [functional language guide](FUNCTIONAL_LANGUAGE.md)
+for the graph boundary and supported expressions.
 
-The standard library is deliberately small:
-
-- `math.cat`: square, cube, negate, sum of squares.
-- `text.cat`: duplication of text and length paired with the original text.
-- `id.df`, `compose.df`, `twice.df`, `flip.df`: polymorphic combinators.
+| Bundled module | Exports |
+| --- | --- |
+| `math.cat` | Square, cube, negate and sum of squares |
+| `text.cat` | Text duplication and length paired with the original text |
+| `id.df`, `compose.df`, `twice.df`, `flip.df` | Polymorphic combinators |
+| `list.df` | `fold`, `rev`, `map`, `filter`, `length`, `append` |
+| `vector2.df` | `add`, `scale`, `dot` on two-dimensional integer vectors |
 
 ## Local dependencies
 
@@ -177,7 +181,7 @@ extension for `.cat` and `.df`. To install it locally on macOS or Linux:
 
 ```sh
 mkdir -p ~/.vscode/extensions
-cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-2.0.0-alpha1
+cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha1
 ```
 
 Reload VS Code. This extension provides syntax highlighting and brackets, not

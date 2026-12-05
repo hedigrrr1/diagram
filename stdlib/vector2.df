@@ -1,0 +1,7 @@
+// Integer vector operations. The record is the module's public interface.
+let add_vec (a: {x: Int, y: Int}) (b: {x: Int, y: Int}) =
+    {x = a.x + b.x, y = a.y + b.y} in
+let scale (p: {x: Int, y: Int}) k = {x = p.x * k, y = p.y * k} in
+let dot (a: {x: Int, y: Int}) (b: {x: Int, y: Int}) =
+    a.x * b.x + a.y * b.y in
+{add = add_vec, scale, dot}

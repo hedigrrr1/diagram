@@ -9,8 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from collections import Counter,deque
 from core import Builder,DiagramError,signature,value_type
-from functional import (Parser,setup,Evaluator,Closure,Builtin,Morphism,
-                        INT,BOOL,TEXT,UNIT,Ty,flatten,unflatten,pretty)
+from functional import (Evaluator, Closure, Builtin, Morphism, Ty, flatten,
+                        unflatten, boundary_types, structural_pattern)
 
 @dataclass(frozen=True)
 class Wire:
@@ -20,16 +20,24 @@ class Wire:
 
 
 def types(t):
-    if t==UNIT: return ()
-    if t in (INT,BOOL,TEXT): return (t.name,)
-    if isinstance(t,Ty) and t.name=='Pair': return types(t.args[0])+types(t.args[1])
-    raise DiagramError(f'cannot lower boundary type {pretty(t)}')
+    return boundary_types(t, ('Int', 'Bool', 'Text'))
 
 
 def supported(e):
     tag=e[0]
     if tag in ('lit','var'): return
     if tag in ('pair','app'): supported(e[1]);supported(e[2]);return
+    if tag in ('record', 'update'):
+        if tag == 'update': supported(e[1])
+        for _, val in e[-1]: supported(val)
+        return
+    if tag in ('field', 'annotate'): supported(e[1]);return
+    if tag == 'match' and len(e[2]) == 1:
+        pattern, body = e[2][0]
+        if structural_pattern(pattern):
+            supported(e[1]); supported(body); return
+    if tag == 'let_pattern':
+        supported(e[2]); supported(e[3]); return
     if tag=='lam': supported(e[2]);return
     if tag=='let' and not e[4]: supported(e[2]);supported(e[3]);return
     raise DiagramError(f'lowering does not support {tag} or recursive binding')
@@ -78,19 +86,38 @@ class Symbolic:
 
 
 def lower(source,diagrams=None,name='lowered',fuel=100000):
+    from modules import prepare
+    return lower_unit(prepare(source, diagrams), name, fuel)
+
+
+def lower_unit(unit, name='lowered', fuel=100000):
     if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
-    decls,e=Parser(source).parse()
-    if decls: raise DiagramError('lowering does not support algebraic type declarations')
-    supported(e)
-    inf,env,vals,ctors=setup(decls,diagrams or {}); t=inf.apply(inf.infer(e,env,ctors))
+    t = unit.type
     if not isinstance(t,Ty) or t.name!='->': raise DiagramError('lowering expects a first-order function')
     a,b=t.args; ins,outs=types(a),types(b); s=Symbolic(ins)
-    vals.update({'add':s.binary('add'),'mul':s.binary('mul'),'eq_int':s.binary('eq'),
+    symbolic = {'add':s.binary('add'),'mul':s.binary('mul'),'eq_int':s.binary('eq'),
                  'not':s.unary('not'),'upper':s.unary('upper'),
                  'neg':Builtin(lambda x:s.emit('mul',(x,-1))[0],1),
                  'sub':Builtin(lambda x,y:s.emit('add',(x,s.emit('mul',(y,-1))[0]))[0],2),
-                 'run':Builtin(s.call_diagram,2)})
-    ev=Evaluator(fuel); fn=ev.eval(e,vals); arg=unflatten(a,iter(s.inputs))
+                 'run':Builtin(s.call_diagram,2)}
+    def unsupported_op(name):
+        def apply(left, right):
+            raise DiagramError(f'graph lowering does not support {name}')
+        return Builtin(apply, 2)
+    for name_op in ('lt_int', 'le_int', 'gt_int', 'ge_int', 'div_int', 'mod_int'):
+        symbolic[name_op] = unsupported_op(name_op)
+    ev = Evaluator(fuel)
+    cache = {}
+    def specialize(module):
+        key = id(module)
+        if key not in cache:
+            supported(module.expr)
+            imports = {n: specialize(dep) for n, dep in module.dependencies.items()}
+            values = {**module.values, **symbolic, **imports}
+            cache[key] = ev.eval(module.expr, values)
+        return cache[key]
+    fn = specialize(unit)
+    arg = unflatten(a, iter(s.inputs))
     if isinstance(fn,Closure): result=ev.eval(fn.body,{**fn.env,fn.arg:arg})
     elif isinstance(fn,Builtin): result=fn.call(arg)
     else: raise DiagramError('lowering expects a callable value')

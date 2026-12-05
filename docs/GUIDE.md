@@ -170,12 +170,15 @@ python3 catlang.py fun examples/morphisms.df --import examples/demo.cat bump --i
 
 The separate pure frontend implements rank-1 Hindley–Milner-style inference,
 let polymorphism, lexical closures, curried functions, partial application,
-conditional expressions, single-function recursion, nested patterns, tuples,
-unit, and user-defined recursive parametric algebraic data types. Calls use
+conditional expressions, mutually recursive functions, nested patterns, tuples,
+unit, structural records, finite lists and local algebraic data types. See the
+[functional language guide](FUNCTIONAL_LANGUAGE.md) for typed inputs, library
+imports, destructuring and practical examples. Calls use
 `f(x,y)` as shorthand for `f(x)(y)`; `(x,y)` is a pair. `f((x,y))` passes a
 single pair. Tail calls in tail positions use an evaluation loop. Explicit
 `let rec` functions have a fuel budget (`--fuel`). Non-tail recursion still
-uses the Python stack. Pattern matching is checked for types and arity but is
+uses the Python stack in the reference interpreter. The compiled execution mode
+(`fun --engine vm`) uses explicit call frames. Pattern matching is checked for types and arity but is
 not exhaustiveness-checked; a missing case is a runtime language error.
 
 ```ml
@@ -217,13 +220,12 @@ python3 catlang.py graph-run lowered.json --args '[5]'
 ```
 
 `lower` specializes a recursion-free, straight-line expression with a
-monomorphic first-order scalar/pair/unit function boundary. Higher-order
-functions can be evaluated during specialization, including composition of
-imported pure graphs. Use counts insert explicit `copy` and `drop` operations.
-The emitted graph is validated using the same core as the resource language.
-It rejects recursion, branching, matching, algebraic declarations, higher-order
-boundaries and unresolved type variables; it does not silently compile these
-with incorrect semantics. General closure/control-flow lowering is pending.
+monomorphic first-order boundary of scalars, units, pairs and closed records.
+Specialization supports imported functional modules and pure graphs. Record
+updates and irrefutable record/pair bindings can be evaluated during compilation.
+Use counts insert explicit `copy` and `drop` operations. The core validates
+the resulting graph. Recursive groups, runtime branches, finite lists and
+multi-case matches run on the functional interpreter or functional stack VM.
 
 ## 7. Graph equality, proof certificates and execution backends
 

@@ -1,0 +1,7 @@
+import "@std/list.df" as lists;
+
+// Keep low-stock products and calculate the number of cases to order.
+fun products ->
+    let low = lists.filter(fun p -> p.stock < p.minimum && p.caseSize > 0, products) in
+    lists.map(fun p ->
+        {sku = p.sku, cases = (p.minimum - p.stock + p.caseSize - 1) / p.caseSize}, low)

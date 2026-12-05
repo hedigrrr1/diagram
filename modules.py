@@ -12,7 +12,7 @@ import re
 from core import DiagramError, TYPES
 from syntax import compile_source
 from functional import (Parser, Infer, Scheme, Var, Ty, free, setup, Evaluator,
-                        Morphism, Plan, KW, pretty)
+                        Morphism, Plan, KW, pretty, map_children, children, RecordType)
 
 STDLIB = Path(__file__).resolve().parent / 'stdlib'
 MANIFEST = 'diagram.json'
@@ -110,14 +110,15 @@ def fresh_type(inf,t):
     """Rename all free variables of an independently inferred closed scheme."""
     m={v:inf.fresh() for v in sorted(free(t))}
     def go(x):
-        return m[x.id] if isinstance(x,Var) else Ty(x.name,tuple(go(y) for y in x.args))
+        return m[x.id] if isinstance(x,Var) else map_children(x, go)
     return go(t)
 
 
 def public_type(t):
     # Imported expressions cannot export nominal ADTs: their constructors are local.
     if isinstance(t,Var): return True
-    return t.name in (TYPES | {'Unit','Pair','Hom','Plan','->'}) and all(map(public_type,t.args))
+    if isinstance(t, RecordType): return all(map(public_type, children(t)))
+    return t.name in (TYPES | {'Unit','Pair','Hom','Plan','->','#list'}) and all(map(public_type,t.args))
 
 
 @dataclass
@@ -148,8 +149,54 @@ def prepare(source,diagrams=None,bindings=None,dependencies=None):
     return Unit(inf.apply(inf.infer(e,env,ctors)),e,vals,dict(dependencies or {}))
 
 
-def evaluate(unit,fuel=100000):
+def with_arguments(unit, args):
+    """Apply a module's exported value to typed JSON data without evaluating it."""
+    if type(args) is not list:
+        raise DiagramError('--args requires a JSON array of positional arguments')
+
+    def literal(x, expected):
+        expected = inf.apply(expected)
+        if x is None or type(x) in (bool, int, str):
+            return ('lit', x)
+        if type(x) is list:
+            if isinstance(expected, Ty) and expected.name == 'Pair':
+                if len(x) != 2:
+                    raise DiagramError('JSON pair requires two elements')
+                return ('pair', literal(x[0], expected.args[0]), literal(x[1], expected.args[1]))
+            item = expected.args[0] if isinstance(expected, Ty) and expected.name == '#list' else inf.fresh()
+            return ('list', tuple(literal(v, item) for v in x), None)
+        if type(x) is dict:
+            if any(not NAME.fullmatch(k) or k in KW for k in x):
+                raise DiagramError('JSON record keys must be Diagram field names')
+            fields = dict(expected.fields) if isinstance(expected, RecordType) else {}
+            return ('record', tuple((k, literal(v, fields[k] if k in fields else inf.fresh()))
+                                    for k, v in x.items()))
+        raise DiagramError('argument must be Int, Bool, Text, null, an array, or a record')
+
+    from functional import arrow
+    inf = Infer()
+    t = fresh_type(inf, unit.type)
+    expr = ('var', '#entry')
+    for index, value in enumerate(args, 1):
+        param, result = inf.fresh(), inf.fresh()
+        try:
+            inf.unify(t, arrow(param, result))
+            arg = literal(value, param)
+            inf.unify(param, inf.infer(arg, {}, {}))
+        except DiagramError as exc:
+            raise DiagramError(f'argument {index}: {exc}') from exc
+        expr = ('app', expr, arg)
+        t = result
+    return Unit(inf.apply(t), expr, {}, {'#entry': unit})
+
+
+def evaluate(unit, fuel=100000, *, engine='interpreter'):
     if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
+    if engine == 'vm':
+        from functional_vm import FunctionalVM
+        return unit.evaluate(FunctionalVM(fuel), {})
+    if engine != 'interpreter':
+        raise DiagramError(f'unknown functional engine {engine}')
     try: return unit.evaluate(Evaluator(fuel),{})
     except RecursionError as exc: raise DiagramError('non-tail recursion exceeded host stack') from exc
 

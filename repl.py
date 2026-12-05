@@ -4,7 +4,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from core import DiagramError
+from core import DiagramError, LANGUAGE_VERSION
 from functional import pretty, encode, KW, Morphism, Plan, hom, plan_type
 from modules import prepare, evaluate, public_type, NAME, ModuleLoader
 
@@ -74,7 +74,7 @@ def run_repl(fuel=100000,inp=None,out=None):
     inp=sys.stdin if inp is None else inp; out=sys.stdout if out is None else out
     session=Session(fuel)
     interactive=inp.isatty()
-    if interactive: print('Diagram 3.1.0-alpha1  (:help for commands)',file=out)
+    if interactive: print(f'Diagram {LANGUAGE_VERSION}  (:help for commands)',file=out)
     while True:
         if interactive: print('diagram> ',end='',file=out,flush=True)
         try: line=inp.readline()

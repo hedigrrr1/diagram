@@ -1,0 +1,7 @@
+import "@std/list.df" as lists;
+
+// Input lines may carry extra fields such as a product name.
+let {fold, map, ..} = lists in
+fun lines ->
+    let amounts = map(fun line -> line.quantity * line.price, lines) in
+    {amounts, total = fold(fun sum price -> sum + price, 0, amounts)}
