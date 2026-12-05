@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha14
+
+- Accept multiline expressions, match arms and `:let` bindings in the functional REPL, with a continuation prompt on interactive terminals.
+- Show clearer REPL help, an empty-environment hint and a source caret for lexical or unfinished-input errors.
+- Keep one-line and piped REPL input behavior, with focused ecosystem coverage.
+
 ## 3.10.0-alpha13
 
 - Lower ordered scalar `match` arms into typed flow branches, preserving the evaluated scrutinee, lexical bindings and earlier argument values.

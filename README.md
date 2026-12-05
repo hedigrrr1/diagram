@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha13 lowers scalar `match` expressions, ordered literal cases and bindings into portable typed control-flow blocks. Multi-argument recursion and pure graph calls share the same checked artifact. See the [match guide](docs/ALPHA13_FLOW.md) and [flow contract](docs/ALPHA10_FLOW.md).
+Version 3.10.0-alpha14 improves the interactive language experience with multiline expressions, a continuation prompt, clearer help and caret locations for lexical or incomplete input errors. It retains alpha13's checked scalar match lowering. See the [REPL guide](docs/ALPHA14_ERGONOMICS.md) and [flow contract](docs/ALPHA10_FLOW.md).
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 

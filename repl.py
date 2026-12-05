@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 from core import DiagramError, LANGUAGE_VERSION
-from functional import pretty, encode, KW, Morphism, Plan, hom, plan_type
+from functional import Parser, pretty, encode, KW, Morphism, Plan, hom, plan_type
 from modules import prepare, evaluate, public_type, NAME, ModuleLoader
 
 
@@ -53,8 +53,16 @@ class Session:
     def command(self,line):
         line=line.strip()
         if not line: return ''
-        if line==':help': return ':let name = expression | :type expression | :load FILE as alias | :env | :reset | :quit'
-        if line==':env': return '\n'.join(f'{n}: {pretty(t)}' for n,(t,_) in sorted(self.bindings.items()))
+        if line==':help': return ('Enter a Diagram expression to evaluate it.\n'
+                                  ':let name = expression   save a checked value\n'
+                                  ':type expression         show its inferred type\n'
+                                  ':load FILE as alias      import a .df or .cat module\n'
+                                  ':env                     list saved values\n'
+                                  ':reset                   clear the session\n'
+                                  ':quit                    leave the REPL\n'
+                                  'Expressions may span several lines.')
+        if line==':env': return ('\n'.join(f'{n}: {pretty(t)}' for n,(t,_) in sorted(self.bindings.items()))
+                                 or 'No bindings yet. Use :let name = expression.')
         if line==':reset':
             self.bindings.clear()
             self.interfaces.clear()
@@ -74,20 +82,66 @@ class Session:
         return f'{pretty(u.type)} = {json.dumps(encode(v),ensure_ascii=False)}'
 
 
+def incomplete(source):
+    """Wait only for a syntactically unfinished expression, never for a type error."""
+    if source.startswith(':let '):
+        match = re.match(r':let\s+[A-Za-z_][A-Za-z_0-9]*\s*=\s*', source)
+        if match is None:
+            return False
+        source = source[match.end():]
+    elif source.startswith(':type '):
+        source = source[6:]
+    elif source.startswith(':'):
+        return False
+    try:
+        Parser(source).parse()
+    except DiagramError as exc:
+        return str(exc).endswith('got <EOF>')
+    return False
+
+
+def display_error(source, exc):
+    message = str(exc)
+    found = re.search(r'at offset (\d+):', message)
+    offset = int(found[1]) if found else len(source) if message.endswith('got <EOF>') else None
+    if offset is None:
+        return f'error: {message}'
+    offset = min(offset, len(source))
+    line = source.count('\n', 0, offset)
+    start = source.rfind('\n', 0, offset) + 1
+    end = source.find('\n', offset)
+    if end < 0:
+        end = len(source)
+    excerpt = source[start:end].expandtabs(4)
+    column = len(source[start:offset].expandtabs(4))
+    return f'error: {message}\n  {line + 1} | {excerpt}\n    | {" " * column}^'
+
+
 def run_repl(fuel=100000,inp=None,out=None):
     if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
     inp=sys.stdin if inp is None else inp; out=sys.stdout if out is None else out
     session=Session(fuel)
     interactive=inp.isatty()
     if interactive: print(f'Diagram {LANGUAGE_VERSION}  (:help for commands)',file=out)
+    pending=[]
     while True:
-        if interactive: print('diagram> ',end='',file=out,flush=True)
+        if interactive: print('...    > ' if pending else 'diagram> ',end='',file=out,flush=True)
         try: line=inp.readline()
-        except KeyboardInterrupt: print('',file=out); continue
-        if not line or line.strip()==':quit': break
+        except KeyboardInterrupt:
+            pending.clear()
+            print('',file=out)
+            continue
+        if not line:
+            if pending: print('error: incomplete expression at end of input',file=out)
+            break
+        if line.strip()==':quit': break
+        pending.append(line)
+        source=''.join(pending).strip()
+        if incomplete(source): continue
+        pending.clear()
         try:
-            result=session.command(line)
+            result=session.command(source)
             if result: print(result,file=out,flush=True)
         except (DiagramError,ValueError,OSError,RecursionError) as exc:
-            print(f'error: {exc}',file=out,flush=True)
+            print(display_error(source,exc),file=out,flush=True)
     return 0

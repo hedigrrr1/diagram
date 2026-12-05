@@ -123,6 +123,9 @@ Int = 9
 `:type EXPR` infers a type without evaluation. `:env` lists session bindings;
 `:reset` clears them. `:load FILE as ALIAS` imports a graph or functional
 module. A binding is only committed after successful checking and evaluation.
+Functions, matches and bindings may span several lines; an interactive continuation
+prompt appears until the expression is syntactically complete. See the
+[REPL guide](ALPHA14_ERGONOMICS.md).
 Bindings are immutable within a session; use a new name or reset. The REPL
 currently reads one expression per line and does not persist sessions to disk.
 
@@ -179,7 +182,7 @@ extension for `.cat` and `.df`. To install it locally on macOS or Linux:
 
 ```sh
 mkdir -p ~/.vscode/extensions
-cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha13
+cp -R editors/vscode ~/.vscode/extensions/mrb-eel.diagram-language-3.10.0-alpha14
 ```
 
 Reload VS Code. This extension provides syntax highlighting and brackets, not

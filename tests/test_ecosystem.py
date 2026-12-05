@@ -205,6 +205,27 @@ class ReplDebuggerTests(unittest.TestCase):
         out=io.StringIO(); self.assertEqual(run_repl(inp=io.StringIO('1+2\ntrue+1\n:quit\n'),out=out),0)
         self.assertIn('Int = 3',out.getvalue()); self.assertIn('error:',out.getvalue())
 
+    def test_repl_multiline_and_precise_lexical_error(self):
+        source = (':let twice = fun x ->\n'
+                  '  x + x\n'
+                  'match twice(3) with\n'
+                  '  | 6 -> 42\n'
+                  '  | n -> n\n'
+                  'end\n'
+                  '1 + $\n'
+                  ':quit\n')
+        out=io.StringIO()
+        self.assertEqual(run_repl(inp=io.StringIO(source),out=out),0)
+        self.assertIn('twice: (Int -> Int)',out.getvalue())
+        self.assertIn('Int = 42',out.getvalue())
+        self.assertIn('1 | 1 + $',out.getvalue())
+        self.assertIn('    |     ^',out.getvalue())
+
+    def test_repl_reports_incomplete_end_of_input(self):
+        out=io.StringIO()
+        self.assertEqual(run_repl(inp=io.StringIO('fun x ->\n'),out=out),0)
+        self.assertIn('incomplete expression at end of input',out.getvalue())
+
     def test_debugger_branches(self):
         d=compile_file(ROOT/'examples/demo.cat')['independent']; db=Debugger(d,[4,'hello'])
         db.command('step 0'); db.command('mark before'); db.command('run')
