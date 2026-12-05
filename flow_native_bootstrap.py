@@ -20,6 +20,8 @@ SOURCE = ROOT / 'compiler' / 'emit_case.df'
 BOOTSTRAP = ROOT / 'bootstrap' / 'emit_case.c'
 SCAFFOLD_SOURCE = ROOT / 'compiler' / 'emit_scaffold_native.df'
 SCAFFOLD_BOOTSTRAP = ROOT / 'bootstrap' / 'emit_scaffold.c'
+IO_SOURCE = ROOT / 'compiler' / 'emit_io_native.df'
+IO_BOOTSTRAP = ROOT / 'bootstrap' / 'emit_io.c'
 
 
 def _build_helper(source, bootstrap, label):
@@ -58,6 +60,11 @@ def _helper():
 @lru_cache(maxsize=1)
 def _scaffold_helper():
     return _build_helper(SCAFFOLD_SOURCE, SCAFFOLD_BOOTSTRAP, 'scaffold')
+
+
+@lru_cache(maxsize=1)
+def _io_helper():
+    return _build_helper(IO_SOURCE, IO_BOOTSTRAP, 'io')
 
 
 def _fragment(helper, label, arguments):
@@ -99,4 +106,15 @@ def scaffold_fragments(mode, width, out_width, digest, param_count, memory_limit
     parts = fragment.split('\x1f')
     if len(parts) != 8:
         raise DiagramError('native Diagram scaffold returned invalid section count')
+    return parts
+
+
+def io_fragments(mode, input_kind, output_kind, index):
+    fragment = _fragment(_io_helper(), 'io',
+                         (mode, input_kind, output_kind, index))
+    if fragment is None:
+        return None
+    parts = fragment.split('\x1f')
+    if len(parts) != 2:
+        raise DiagramError('native Diagram interface returned invalid section count')
     return parts

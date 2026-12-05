@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha33
+
+- Run Diagram-authored typed CLI argument and result C emission through a native helper for both scalar and Text-capable flow programs.
+- Keep Python reference validation, reject stale bootstrap digests and malformed helper output, and retain a functional VM fallback when no C compiler is present.
+- Check deterministic bootstrap regeneration, unequal parameter and result widths, native standalone execution and generated C compatibility with alpha32.
+
 ## 3.10.0-alpha32
 
 - Add `compiler/emit_scaffold_native.df` and its checked-in portable C bootstrap source, running the scalar and Text-capable C scaffold emitter as a native compiler helper.

@@ -93,6 +93,7 @@ def emit_value_block(block):
 
 def emit_io(program, value_mode):
     """Return per-argument and per-result C lines from the Diagram frontend."""
+    from flow_native_bootstrap import io_fragments
     codes = {'Int': 0, 'Bool': 1, 'Unit': 2, 'Text': 3}
     if any(typ not in codes or (typ == 'Text' and not value_mode)
            for typ in (*program.params, *program.results)):
@@ -100,14 +101,46 @@ def emit_io(program, value_mode):
     argument = {'value_mode': value_mode,
                 'params': [codes[typ] for typ in program.params],
                 'results': [codes[typ] for typ in program.results]}
-    emitted = encode(evaluate(with_arguments(_unit(IO_SOURCE), [argument]), fuel=1_000_000))
+    native_rows = []
+    for index in range(max(len(program.params), len(program.results))):
+        input_kind = argument['params'][index] if index < len(program.params) else -1
+        output_kind = argument['results'][index] if index < len(program.results) else -1
+        fragments = io_fragments(int(value_mode), input_kind, output_kind, index)
+        if fragments is None:
+            native_rows = None
+            break
+        if (type(fragments) not in (list, tuple) or len(fragments) != 2 or
+                any(type(fragment) is not str for fragment in fragments) or
+                (input_kind == -1 and fragments[0]) or
+                (output_kind == -1 and fragments[1])):
+            raise DiagramError('native Diagram interface returned invalid boundary')
+        native_rows.append(fragments)
+    if native_rows is None or not native_rows:
+        emitted = encode(evaluate(with_arguments(_unit(IO_SOURCE), [argument]),
+                                  fuel=1_000_000, engine='vm'))
+    else:
+        emitted = {
+            'inputs': [row[0] for index, row in enumerate(native_rows)
+                       if index < len(program.params)],
+            'outputs': [row[1] for index, row in enumerate(native_rows)
+                        if index < len(program.results)],
+        }
     if (type(emitted) is not dict or set(emitted) != {'inputs', 'outputs'} or
             any(type(emitted[key]) is not list or
                 len(emitted[key]) != len(argument['params' if key == 'inputs' else 'results']) or
                 any(type(item) is not str or not item or '\0' in item
                     for item in emitted[key]) for key in ('inputs', 'outputs'))):
         raise DiagramError('Diagram native interface returned invalid C lines')
-    return [[item.split('\n') for item in emitted[key]] for key in ('inputs', 'outputs')]
+    rows = [[item.split('\n') for item in emitted[key]] for key in ('inputs', 'outputs')]
+    if value_mode:
+        from flow_native_text import reference_input, reference_output
+    else:
+        from flow_native import reference_input, reference_output
+    expected = ([reference_input(typ, index) for index, typ in enumerate(program.params)],
+                [reference_output(typ, index) for index, typ in enumerate(program.results)])
+    if rows != list(expected):
+        raise DiagramError('Diagram native interface disagrees with Python reference')
+    return rows
 
 
 def emit_scaffold(value_mode, width, out_width, digest, param_count, memory_limit=0):
