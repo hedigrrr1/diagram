@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha25
+
+- Emit checked scalar flow instruction bodies and block return, jump and branch control flow from Diagram source, with bytewise validation against the Python reference emitter.
+- Add `flow-native-c` to inspect and compile generated standalone C directly; retain Python as the build-time frontend and reference implementation.
+- Test every scalar opcode, native execution, rejected false emissions and the C source CLI path.
+
 ## 3.10.0-alpha24
 
 - Bind `reverse`, `concat`, `length` and `to_text` in the functional language alongside `upper`, with the same scalar semantics as the graph and flow runtimes.

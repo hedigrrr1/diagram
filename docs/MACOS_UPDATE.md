@@ -1,4 +1,4 @@
-# Update Diagram to 3.10.0-alpha24 on macOS
+# Update Diagram to 3.10.0-alpha25 on macOS
 
 The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
@@ -11,7 +11,7 @@ git pull --ff-only origin main
 python3.12 catlang.py --version
 ```
 
-The version command prints `diagram-language 3.10.0-alpha24`. If the checkout has local edits, save or commit them before pulling.
+The version command prints `diagram-language 3.10.0-alpha25`. If the checkout has local edits, save or commit them before pulling.
 
 ## Build and run a standalone program
 
@@ -22,6 +22,16 @@ python3.12 catlang.py flow-native-build examples/flow-multi.df /tmp/diagram-sum
 ```
 
 The executable prints `{"values":[60]}`. The second command runs without Python. The [standalone flow guide](ALPHA18_NATIVE.md) and [roadmap status](ROADMAP_STATUS.md) describe the supported types, 64-bit limit and compiler direction.
+
+To inspect the generated C and compile it directly:
+
+```sh
+python3.12 catlang.py flow-native-c examples/flow-multi.df --no-diagram-fold > /tmp/diagram-flow.c
+cc -std=c11 -O2 /tmp/diagram-flow.c -o /tmp/diagram-flow
+/tmp/diagram-flow 10 5
+```
+
+The last command prints `{"values":[60]}`. [The code generation guide](ALPHA25_DIAGRAM_CODEGEN.md) identifies which generated lines come from Diagram source and which compiler stages still run in Python.
 
 Unicode Text and Unit now work in this native flow path. For example:
 
@@ -67,12 +77,12 @@ python3.12 catlang.py flow-native-build /tmp/diagram-branch.flow.json /tmp/diagr
 
 ## Install from the release ZIP
 
-The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha24.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha25.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-mkdir -p diagram-alpha24-zip
-unzip -q diagram-github-v3.10.0-alpha24.zip -d diagram-alpha24-zip
-cd diagram-alpha24-zip/diagram
+mkdir -p diagram-alpha25-zip
+unzip -q diagram-github-v3.10.0-alpha25.zip -d diagram-alpha25-zip
+cd diagram-alpha25-zip/diagram
 python3.12 catlang.py --version
 ```

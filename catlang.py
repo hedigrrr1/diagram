@@ -195,10 +195,14 @@ def main(argv=None):
         a.add_argument('source')
         if cmd=='flow-run':
             a.add_argument('--args',default='[]'); a.add_argument('--fuel',type=int,default=100000)
-    a=subs.add_parser('flow-native-build',help='build a standalone Int/Bool executable from .df, .cat or flow JSON')
+    a=subs.add_parser('flow-native-build',help='build a standalone scalar executable from .df, .cat or flow JSON')
     a.add_argument('source'); a.add_argument('output')
     a.add_argument('--name',help='definition to compile from a .cat source')
     a.add_argument('--cc',help='trusted C compiler executable')
+    a.add_argument('--no-diagram-fold',action='store_true',help='disable Diagram-authored constant folding')
+    a=subs.add_parser('flow-native-c',help='emit checked standalone flow C source')
+    a.add_argument('source'); a.add_argument('--name',help='definition to compile from a .cat source')
+    a.add_argument('--cc',help='trusted C compiler for Diagram folding')
     a.add_argument('--no-diagram-fold',action='store_true',help='disable Diagram-authored constant folding')
     a=subs.add_parser('flow-optimize',help='emit checked flow JSON after Diagram-authored constant propagation')
     a.add_argument('source'); a.add_argument('--name',help='definition to compile from a .cat source')
@@ -528,12 +532,15 @@ def main(argv=None):
             else:
                 print(raw,end='')
             return 0
-        if args.command=='flow-native-build':
-            from flow_native import build_executable
+        if args.command in ('flow-native-build','flow-native-c'):
+            from flow_native import build_executable, emit_c
             program=load_flow_program(args.source,args.name)
             if not args.no_diagram_fold:
                 from flow_diagram_fold import fold
                 program=fold(program,args.cc)
+            if args.command=='flow-native-c':
+                print(emit_c(program),end='')
+                return 0
             print(build_executable(program,args.output,args.cc))
             return 0
         if args.command in ('flow-check','flow-run'):

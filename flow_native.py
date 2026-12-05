@@ -19,6 +19,53 @@ MAX_BLOCKS = 512
 MAX_OPS = 10000
 
 
+def reference_operation(op, register):
+    """Python reference emitter for the Diagram-authored scalar backend."""
+    tag = op[0]
+    dest = f'r{register}'
+    if tag == 'const':
+        value = int(op[1]) if op[1] is not None else 0
+        return [f'        int64_t {dest} = {_literal(value)};']
+    if tag == 'call':
+        target, refs = op[1:]
+        rows = ['        if (depth >= 1024) return 4;',
+                f'        int64_t ca{register}[ARG_WIDTH] = {{0}};']
+        rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
+        rows += [f'        int64_t cr{register}[1] = {{0}};',
+                 f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1);',
+                 f'        if (status{register}) return status{register};',
+                 f'        int64_t {dest} = cr{register}[0];']
+        return rows
+    if tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
+        if tag in ('add', 'sub', 'mul'):
+            fn, left, right = tag, f'r{op[1]}', f'r{op[2]}'
+        elif tag == 'neg':
+            fn, left, right = 'sub', 'INT64_C(0)', f'r{op[1]}'
+        else:
+            fn = 'mul' if tag == 'double' else 'add' if tag == 'inc' else 'sub'
+            left = f'r{op[1]}'
+            right = 'INT64_C(2)' if tag == 'double' else 'INT64_C(1)'
+        return [f'        int64_t {dest};',
+                f'        if (__builtin_{fn}_overflow({left}, {right}, &{dest})) return 1;']
+    if tag in ('div_int', 'mod_int'):
+        left, right = f'r{op[1]}', f'r{op[2]}'
+        rows = [f'        if ({right} == 0) return 5;',
+                f'        if ({left} == INT64_MIN && {right} == -1) return 1;']
+        if tag == 'div_int':
+            rows += [f'        int64_t {dest} = {left} / {right};',
+                     f'        int64_t rem{register} = {left} % {right};',
+                     f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest};']
+        else:
+            rows += [f'        int64_t {dest} = {left} % {right};',
+                     f'        if ({dest} && (({dest} < 0) != ({right} < 0))) {dest} += {right};']
+        return rows
+    if tag == 'not':
+        return [f'        int64_t {dest} = !r{op[1]};']
+    cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
+           'gt_int': '>', 'ge_int': '>='}[tag]
+    return [f'        int64_t {dest} = r{op[1]} {cmp} r{op[2]};']
+
+
 def emit_c(program):
     if not isinstance(program, Program):
         raise DiagramError('native flow build requires a checked flow program')
@@ -40,6 +87,7 @@ def emit_c(program):
     if uses_text:
         from flow_native_text import emit_c_text
         return emit_c_text(program)
+    from flow_diagram_codegen import emit_block
     width = max(1, *(len(b.signature.params) for b in program.blocks))
     outputs = max(1, len(program.results))
     digest = sha256(program.dumps().encode()).hexdigest()
@@ -71,62 +119,32 @@ def emit_c(program):
         for i in range(len(block.signature.params)):
             lines.append(f'        int64_t r{i} = args[{i}];')
         register = len(block.signature.params)
-        for op in block.ops:
+        diagram_ops, diagram_term = emit_block(block)
+        if len(diagram_ops) != len(block.ops):
+            raise DiagramError('Diagram scalar codegen omitted an operation')
+        for op, emitted in zip(block.ops, diagram_ops):
             lines += tick()
-            tag = op[0]
-            dest = f'r{register}'
-            if tag == 'const':
-                value = int(op[1]) if op[1] is not None else 0
-                lines.append(f'        int64_t {dest} = {_literal(value)};')
-            elif tag == 'call':
-                target, refs = op[1:]
-                lines += ['        if (depth >= 1024) return 4;',
-                          f'        int64_t ca{register}[ARG_WIDTH] = {{0}};']
-                lines += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
-                lines += [f'        int64_t cr{register}[1] = {{0}};',
-                          f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1);',
-                          f'        if (status{register}) return status{register};',
-                          f'        int64_t {dest} = cr{register}[0];']
-            elif tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
-                if tag in ('add', 'sub', 'mul'):
-                    fn, left, right = tag, f'r{op[1]}', f'r{op[2]}'
-                elif tag == 'neg':
-                    fn, left, right = 'sub', 'INT64_C(0)', f'r{op[1]}'
-                else:
-                    fn, left, right = ('mul' if tag == 'double' else 'add' if tag == 'inc' else 'sub'), f'r{op[1]}', ('INT64_C(2)' if tag == 'double' else 'INT64_C(1)')
-                lines += [f'        int64_t {dest};',
-                          f'        if (__builtin_{fn}_overflow({left}, {right}, &{dest})) return 1;']
-            elif tag in ('div_int', 'mod_int'):
-                left, right = f'r{op[1]}', f'r{op[2]}'
-                lines += [f'        if ({right} == 0) return 5;',
-                          f'        if ({left} == INT64_MIN && {right} == -1) return 1;']
-                if tag == 'div_int':
-                    lines += [f'        int64_t {dest} = {left} / {right};',
-                              f'        int64_t rem{register} = {left} % {right};',
-                              f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest};']
-                else:
-                    lines += [f'        int64_t {dest} = {left} % {right};',
-                              f'        if ({dest} && (({dest} < 0) != ({right} < 0))) {dest} += {right};']
-            elif tag == 'not':
-                lines.append(f'        int64_t {dest} = !r{op[1]};')
-            else:
-                cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
-                       'gt_int': '>', 'ge_int': '>='}[tag]
-                lines.append(f'        int64_t {dest} = r{op[1]} {cmp} r{op[2]};')
+            expected = reference_operation(op, register)
+            if emitted != expected:
+                raise DiagramError(f'Diagram scalar codegen disagrees with Python for {op[0]}')
+            lines += emitted
             register += 1
         lines += tick()
         end = block.end
         if end[0] == 'return':
-            lines += [f'        out[{i}] = r{ref};' for i, ref in enumerate(end[1])]
-            lines.append('        return 0;')
+            expected_term = [f'        out[{i}] = r{ref};' for i, ref in enumerate(end[1])]
+            expected_term.append('        return 0;')
         elif end[0] == 'jump':
-            lines += transfer(end[1], end[2])
+            expected_term = transfer(end[1], end[2])
         else:
-            lines.append(f'        if (r{end[1]}) {{')
-            lines += ['  ' + row for row in transfer(end[2], end[3])]
-            lines.append('        } else {')
-            lines += ['  ' + row for row in transfer(end[4], end[5])]
-            lines.append('        }')
+            expected_term = [f'        if (r{end[1]}) {{']
+            expected_term += ['  ' + row for row in transfer(end[2], end[3])]
+            expected_term.append('        } else {')
+            expected_term += ['  ' + row for row in transfer(end[4], end[5])]
+            expected_term.append('        }')
+        if diagram_term != expected_term:
+            raise DiagramError(f'Diagram scalar codegen disagrees with Python for {end[0]} terminator')
+        lines += diagram_term
         lines.append('      }')
     lines += ['      default: return 2;', '    }', '  }', '}']
     lines += [

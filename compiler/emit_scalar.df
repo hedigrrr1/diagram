@@ -1,0 +1,107 @@
+// Scalar instruction code generation in Diagram. Python supplies checked IR.
+pub type Instr = Const(Int,Int) | Call(Int,[Int],Int)
+  | Add(Int,Int,Int) | Sub(Int,Int,Int) | Mul(Int,Int,Int)
+  | Neg(Int,Int) | Inc(Int,Int) | Dec(Int,Int) | Double(Int,Int)
+  | Div(Int,Int,Int) | Mod(Int,Int,Int)
+  | Eq(Int,Int,Int) | EqInt(Int,Int,Int)
+  | Lt(Int,Int,Int) | Le(Int,Int,Int)
+  | Gt(Int,Int,Int) | Ge(Int,Int,Int) | Not(Int,Int);
+pub type End = Return([Int]) | Jump(Int,[Int])
+  | Branch(Int,Int,[Int],Int,[Int]);
+let reg n = "r" ++ to_text(n) in
+let literal n =
+  if n == -9223372036854775808 then "INT64_MIN"
+  else if n < 0 then "(-INT64_C(" ++ to_text(-n) ++ "))"
+  else "INT64_C(" ++ to_text(n) ++ ")"
+in
+let checked name left right dest =
+  let d = reg(dest) in
+  "        int64_t " ++ d ++ ";\n" ++
+  "        if (__builtin_" ++ name ++ "_overflow(" ++ left ++ ", " ++ right ++ ", &" ++ d ++ ")) return 1;"
+in
+let comparison name a b dest =
+  "        int64_t " ++ reg(dest) ++ " = " ++ reg(a) ++ " " ++ name ++ " " ++ reg(b) ++ ";"
+in
+let rec assignments refs index dest = match refs with
+  | [] -> ""
+  | [r, ..tail] ->
+      "        ca" ++ to_text(dest) ++ "[" ++ to_text(index) ++ "] = " ++ reg(r) ++ ";\n" ++
+      assignments(tail, index + 1, dest)
+end in
+let rec edge_assignments refs index prefix = match refs with
+  | [] -> ""
+  | [r, ..tail] ->
+      prefix ++ "next[" ++ to_text(index) ++ "] = " ++ reg(r) ++ ";\n" ++
+      edge_assignments(tail, index + 1, prefix)
+end in
+let transfer prefix target refs =
+  prefix ++ "int64_t next[ARG_WIDTH] = {0};\n" ++
+  edge_assignments(refs, 0, prefix) ++
+  prefix ++ "for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];\n" ++
+  prefix ++ "block = " ++ to_text(target) ++ ";\n" ++
+  prefix ++ "continue;"
+in
+let rec returns refs index = match refs with
+  | [] -> "        return 0;"
+  | [r, ..tail] ->
+      "        out[" ++ to_text(index) ++ "] = " ++ reg(r) ++ ";\n" ++
+      returns(tail, index + 1)
+end in
+let emit_end ending = match ending with
+  | Return(refs) -> returns(refs, 0)
+  | Jump(target,refs) -> transfer("        ", target, refs)
+  | Branch(condition,yes,yes_refs,no,no_refs) ->
+      "        if (" ++ reg(condition) ++ ") {\n" ++
+      transfer("          ", yes, yes_refs) ++ "\n" ++
+      "        } else {\n" ++
+      transfer("          ", no, no_refs) ++ "\n" ++
+      "        }"
+end in
+let emit op = match op with
+  | Const(value,dest) -> "        int64_t " ++ reg(dest) ++ " = " ++ literal(value) ++ ";"
+  | Call(target,refs,dest) ->
+      let d = to_text(dest) in
+      "        if (depth >= 1024) return 4;\n" ++
+      "        int64_t ca" ++ d ++ "[ARG_WIDTH] = {0};\n" ++
+      assignments(refs, 0, dest) ++
+      "        int64_t cr" ++ d ++ "[1] = {0};\n" ++
+      "        int status" ++ d ++ " = run_block(" ++ to_text(target) ++ ", ca" ++ d ++ ", cr" ++ d ++ ", fuel, depth + 1);\n" ++
+      "        if (status" ++ d ++ ") return status" ++ d ++ ";\n" ++
+      "        int64_t " ++ reg(dest) ++ " = cr" ++ d ++ "[0];"
+  | Add(a,b,dest) -> checked("add", reg(a), reg(b), dest)
+  | Sub(a,b,dest) -> checked("sub", reg(a), reg(b), dest)
+  | Mul(a,b,dest) -> checked("mul", reg(a), reg(b), dest)
+  | Neg(a,dest) -> checked("sub", "INT64_C(0)", reg(a), dest)
+  | Inc(a,dest) -> checked("add", reg(a), "INT64_C(1)", dest)
+  | Dec(a,dest) -> checked("sub", reg(a), "INT64_C(1)", dest)
+  | Double(a,dest) -> checked("mul", reg(a), "INT64_C(2)", dest)
+  | Div(a,b,dest) ->
+      let left = reg(a) in let right = reg(b) in let d = reg(dest) in
+      "        if (" ++ right ++ " == 0) return 5;\n" ++
+      "        if (" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1) return 1;\n" ++
+      "        int64_t " ++ d ++ " = " ++ left ++ " / " ++ right ++ ";\n" ++
+      "        int64_t rem" ++ to_text(dest) ++ " = " ++ left ++ " % " ++ right ++ ";\n" ++
+      "        if (rem" ++ to_text(dest) ++ " && ((rem" ++ to_text(dest) ++ " < 0) != (" ++ right ++ " < 0))) --" ++ d ++ ";"
+  | Mod(a,b,dest) ->
+      let left = reg(a) in let right = reg(b) in let d = reg(dest) in
+      "        if (" ++ right ++ " == 0) return 5;\n" ++
+      "        if (" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1) return 1;\n" ++
+      "        int64_t " ++ d ++ " = " ++ left ++ " % " ++ right ++ ";\n" ++
+      "        if (" ++ d ++ " && ((" ++ d ++ " < 0) != (" ++ right ++ " < 0))) " ++ d ++ " += " ++ right ++ ";"
+  | Eq(a,b,dest) -> comparison("==",a,b,dest)
+  | EqInt(a,b,dest) -> comparison("==",a,b,dest)
+  | Lt(a,b,dest) -> comparison("<",a,b,dest)
+  | Le(a,b,dest) -> comparison("<=",a,b,dest)
+  | Gt(a,b,dest) -> comparison(">",a,b,dest)
+  | Ge(a,b,dest) -> comparison(">=",a,b,dest)
+  | Not(a,dest) -> "        int64_t " ++ reg(dest) ++ " = !" ++ reg(a) ++ ";"
+end in
+let rec reverse xs acc = match xs with
+  | [] -> acc
+  | [x, ..tail] -> reverse(tail, [x, ..acc])
+end in
+let rec walk ops acc = match ops with
+  | [] -> reverse(acc, [])
+  | [op, ..tail] -> walk(tail, [emit(op), ..acc])
+end in
+fun input -> {ops=walk(input.ops, []), term=emit_end(input.term)}
