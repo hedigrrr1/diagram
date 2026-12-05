@@ -116,28 +116,18 @@ def emit_c(program):
     if uses_text:
         from flow_native_text import emit_c_text
         return emit_c_text(program)
-    from flow_diagram_codegen import emit_block, emit_io
+    from flow_diagram_codegen import emit_block, emit_case, emit_io, emit_scaffold
     input_rows, output_rows = emit_io(program, False)
     if len(input_rows) != len(program.params) or len(output_rows) != len(program.results):
         raise DiagramError('Diagram native interface omitted a boundary')
     width = max(1, *(len(b.signature.params) for b in program.blocks))
     outputs = max(1, len(program.results))
     digest = sha256(program.dumps().encode()).hexdigest()
-    lines = [
-        '/* Diagram native flow v1: generated from a checked flow artifact. */',
-        '#include <stdint.h>', '#include <inttypes.h>', '#include <stddef.h>',
-        '#include <stdio.h>', '#include <stdlib.h>', '#include <string.h>',
-        '#include <errno.h>',
-        f'#define ARG_WIDTH {width}', f'#define OUT_WIDTH {outputs}',
-        f'static const char *diagram_digest = "{digest}";',
-        'static int run_block(int block, const int64_t *initial, int64_t *out, uint64_t *fuel, unsigned depth) {',
-        '  int64_t args[ARG_WIDTH] = {0};',
-        '  for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = initial[i];',
-        '  for (;;) {', '    switch (block) {',
-    ]
+    scaffold = emit_scaffold(False, width, outputs, digest, len(program.params))
+    lines = [*scaffold['header'], *scaffold['run_open']]
 
     def tick():
-        return ['        if (!*fuel) return 3;', '        --*fuel;']
+        return scaffold['tick']
 
     def transfer(target, refs):
         result = ['        int64_t next[ARG_WIDTH] = {0};']
@@ -147,9 +137,8 @@ def emit_c(program):
         return result
 
     for index, block in enumerate(program.blocks):
-        lines += [f'      case {index}: {{']
-        for i in range(len(block.signature.params)):
-            lines.append(f'        int64_t r{i} = args[{i}];')
+        case_open, registers = emit_case(False, index, len(block.signature.params))
+        lines += [case_open, *registers]
         register = len(block.signature.params)
         diagram_ops, diagram_term = emit_block(block)
         if len(diagram_ops) != len(block.ops):
@@ -177,29 +166,19 @@ def emit_c(program):
         if diagram_term != expected_term:
             raise DiagramError(f'Diagram scalar codegen disagrees with Python for {end[0]} terminator')
         lines += diagram_term
-        lines.append('      }')
-    lines += ['      default: return 2;', '    }', '  }', '}']
-    lines += [
-        'int main(int argc, char **argv) {',
-        '  if (argc == 2 && strcmp(argv[1], "--digest") == 0) { puts(diagram_digest); return 0; }',
-        f'  if (argc != {len(program.params) + 1}) {{ fputs("wrong argument count\\n", stderr); return 2; }}',
-        '  int64_t input[ARG_WIDTH] = {0};',
-    ]
+        lines.append(scaffold['case_close'])
+    lines += scaffold['run_close']
+    lines += scaffold['main_open']
     for i, (typ, emitted) in enumerate(zip(program.params, input_rows)):
         if emitted != reference_input(typ, i):
             raise DiagramError(f'Diagram native interface disagrees with Python for argument {i}')
         lines += emitted
-    lines += ['  int64_t output[OUT_WIDTH] = {0};', '  uint64_t fuel = 100000;',
-              '  int status = run_block(0, input, output, &fuel, 0);',
-              '  if (status) {',
-              '    const char *errors[] = {"ok", "integer overflow", "invalid block", "fuel exhausted", "call depth exceeded", "integer division by zero"};',
-              '    fprintf(stderr, "%s\\n", status <= 5 ? errors[status] : "native flow failure");',
-              '    return 3;', '  }', '  fputs("{\\"values\\":[", stdout);']
+    lines += scaffold['main_middle']
     for i, (typ, emitted) in enumerate(zip(program.results, output_rows)):
         if emitted != reference_output(typ, i):
             raise DiagramError(f'Diagram native interface disagrees with Python for result {i}')
         lines += emitted
-    lines += ['  fputs("]}\\n", stdout);', '  return 0;', '}', '']
+    lines += scaffold['main_close']
     return '\n'.join(lines)
 
 

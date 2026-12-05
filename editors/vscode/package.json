@@ -2,7 +2,7 @@
   "name": "diagram-language",
   "displayName": "Diagram Language",
   "description": "Syntax highlighting for Diagram source files.",
-  "version": "3.10.0-alpha27",
+  "version": "3.10.0-alpha28",
   "publisher": "mrb-eel",
   "engines": {"vscode": "^1.80.0"},
   "categories": ["Programming Languages"],

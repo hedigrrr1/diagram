@@ -339,7 +339,7 @@ def reference_output(typ, i):
 
 
 def emit_c_text(program):
-    from flow_diagram_codegen import emit_value_block, emit_io
+    from flow_diagram_codegen import emit_value_block, emit_case, emit_io, emit_scaffold
     if any(len(b.signature.params) > MAX_TEXT_WIDTH for b in program.blocks):
         raise DiagramError('native Text flow supports at most 64 parameters per block')
     if any(len(b.ops) > MAX_TEXT_BLOCK_OPS for b in program.blocks):
@@ -351,35 +351,21 @@ def emit_c_text(program):
     width = max(1, *(len(b.signature.params) for b in program.blocks))
     outputs = max(1, len(program.results))
     uses_upper = any(op[0] == 'upper' for b in program.blocks for op in b.ops)
-    lines = [
-        '/* Diagram native Text flow: checked UTF-8 scalar execution. */',
-        '#include <stdint.h>', '#include <inttypes.h>', '#include <stddef.h>',
-        '#include <stdio.h>', '#include <stdlib.h>', '#include <string.h>',
-        '#include <errno.h>',
-        f'#define ARG_WIDTH {width}', f'#define OUT_WIDTH {outputs}',
-        f'static const char *diagram_digest = "{digest}";',
-        *RUNTIME.splitlines(),
-    ]
+    scaffold = emit_scaffold(True, width, outputs, digest, len(program.params), MAX_TEXT_MEMORY)
+    lines = [*scaffold['header'], *RUNTIME.splitlines()]
     if uses_upper:
         lines += UPPER_RUNTIME.splitlines()
         for code, value in _upper_table():
             lines.append(f'  {{{code}, (const unsigned char*){_bytes_literal(value)}, {len(value)}}},')
         lines += UPPER_FUNCTIONS.splitlines()
-    lines += [
-        'static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel, unsigned depth, size_t *memory) {',
-        '  (void)depth; (void)memory;',
-        '  Value args[ARG_WIDTH] = {0};',
-        '  for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = initial[i];',
-        '  for (;;) {', '    switch (block) {',
-    ]
+    lines += scaffold['run_open']
 
     def tick():
-        return ['        if (!*fuel) return 3;', '        --*fuel;']
+        return scaffold['tick']
 
     for index, block in enumerate(program.blocks):
-        lines += [f'      case {index}: {{']
-        for i in range(len(block.signature.params)):
-            lines.append(f'        Value r{i} = args[{i}];')
+        case_open, registers = emit_case(True, index, len(block.signature.params))
+        lines += [case_open, *registers]
         register = len(block.signature.params)
         diagram_ops, diagram_end = emit_value_block(block)
         if len(diagram_ops) != len(block.ops):
@@ -396,28 +382,17 @@ def emit_c_text(program):
         if diagram_end != expected_end:
             raise DiagramError(f'Diagram Value codegen disagrees with Python for {block.end[0]} terminator')
         lines += diagram_end
-        lines.append('      }')
-    lines += ['      default: return 2;', '    }', '  }', '}']
-    lines += [
-        'int main(int argc, char **argv) {',
-        '  if (argc == 2 && strcmp(argv[1], "--digest") == 0) { puts(diagram_digest); return 0; }',
-        f'  if (argc != {len(program.params) + 1}) {{ fputs("wrong argument count\\n", stderr); return 2; }}',
-        '  Value input[ARG_WIDTH] = {0};',
-    ]
+        lines.append(scaffold['case_close'])
+    lines += scaffold['run_close']
+    lines += scaffold['main_open']
     for i, (typ, emitted) in enumerate(zip(program.params, input_rows)):
         if emitted != reference_input(typ, i):
             raise DiagramError(f'Diagram native interface disagrees with Python for argument {i}')
         lines += emitted
-    lines += ['  Value output[OUT_WIDTH] = {0};', '  uint64_t fuel = 100000;',
-              f'  size_t memory = {MAX_TEXT_MEMORY};',
-              '  int status = run_block(0, input, output, &fuel, 0, &memory);',
-              '  if (status) {',
-              '    const char *errors[] = {"ok", "integer overflow", "invalid block", "fuel exhausted", "call depth exceeded", "integer division by zero", "Text memory limit exhausted", "invalid internal UTF-8 Text"};',
-              '    fprintf(stderr, "%s\\n", status <= 7 ? errors[status] : "native flow failure");',
-              '    return 3;', '  }', '  fputs("{\\"values\\":[", stdout);']
+    lines += scaffold['main_middle']
     for i, (typ, emitted) in enumerate(zip(program.results, output_rows)):
         if emitted != reference_output(typ, i):
             raise DiagramError(f'Diagram native interface disagrees with Python for result {i}')
         lines += emitted
-    lines += ['  fputs("]}\\n", stdout);', '  return 0;', '}', '']
+    lines += scaffold['main_close']
     return '\n'.join(lines)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha28
+
+- Generate the native C scaffold, block case openings, parameter declarations and process entry point from Diagram source for numeric and Text-capable flow programs.
+- Compare each generated scaffold and case fragment byte for byte with the Python reference, including fuel checks and error paths.
+- Test zero and batched wide parameter lists, adversarial scaffold changes, native digest and argument count behavior, and scalar and Text execution.
+
 ## 3.10.0-alpha27
 
 - Generate native CLI argument parsing and JSON result statements from typed Diagram source for numeric and Text-capable flow executables.

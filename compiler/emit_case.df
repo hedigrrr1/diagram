@@ -1,0 +1,15 @@
+// Emit checked block case opening and bounded parameter register declarations.
+let rec reverse xs acc = match xs with
+  | [] -> acc
+  | [x, ..tail] -> reverse(tail, [x, ..acc])
+end in
+let rec regs value_mode start remaining acc =
+  if remaining == 0 then reverse(acc, [])
+  else
+    let i = to_text(start) in
+    let kind = if value_mode then "Value" else "int64_t" in
+    let row = "        " ++ kind ++ " r" ++ i ++ " = args[" ++ i ++ "];" in
+    regs(value_mode, start + 1, remaining - 1, [row, ..acc])
+in
+fun spec -> {open="      case " ++ to_text(spec.block) ++ ": {",
+             regs=regs(spec.value_mode,spec.start,spec.count,[])}

@@ -2,7 +2,7 @@
 
 Diagram is an experimental programming language based on typed computation graphs. Programs are represented as morphisms with ordered input and output boundaries. The graph is used for execution, effect analysis, optimization and reversible debugging.
 
-Version 3.10.0-alpha27 generates checked native flow instruction, block control flow and [typed command-line boundary](compiler/emit_io.df) C from Diagram source for both numeric and Text-capable programs. Every emitted fragment is compared byte for byte with the Python reference before compilation. Standalone executables run without Python. Parsing, checking, C scaffold generation and Unicode table preparation remain Python build-time stages. See the [interface code generation guide](docs/ALPHA27_DIAGRAM_IO_CODEGEN.md) and [compiler stage guide](docs/ALPHA22_TYPED_PASS.md).
+Version 3.10.0-alpha28 generates checked native flow instructions, block control flow, typed command-line boundaries and the [C scaffold](compiler/emit_scaffold.df) from Diagram source for both numeric and Text-capable programs. Each emitted fragment is compared byte for byte with the Python reference before compilation. Standalone executables run without Python. Parsing, checking, fragment assembly, the fixed Text C runtime and Unicode table remain Python build-time work. See the [scaffold guide](docs/ALPHA28_DIAGRAM_SCAFFOLD.md) and [compiler stage guide](docs/ALPHA22_TYPED_PASS.md).
 
 The implementation includes a Python reference interpreter, an in-memory functional stack VM, a portable scalar graph bytecode VM and a restricted C backend. Its source languages include explicit diagrams (`.cat`), functional programs (`.df`), structured tasks (JSON) and paired systems programs (`.dsk`).
 

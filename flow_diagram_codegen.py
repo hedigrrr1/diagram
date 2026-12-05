@@ -11,6 +11,8 @@ from modules import ModuleLoader, evaluate, with_arguments
 SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_scalar.df'
 VALUE_SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_value.df'
 IO_SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_io.df'
+SCAFFOLD_SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_scaffold.df'
+CASE_SOURCE = Path(__file__).resolve().parent / 'compiler' / 'emit_case.df'
 CONSTRUCTORS = {'add': 'Add', 'sub': 'Sub', 'mul': 'Mul', 'neg': 'Neg',
                 'inc': 'Inc', 'dec': 'Dec', 'double': 'Double',
                 'div_int': 'Div', 'mod_int': 'Mod', 'eq': 'Eq',
@@ -21,7 +23,7 @@ TEXT_CONSTRUCTORS = {'upper': 'Upper', 'reverse': 'Reverse',
 BATCH = 128
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=5)
 def _unit(source):
     return ModuleLoader.for_file(source).functional(source)
 
@@ -106,3 +108,33 @@ def emit_io(program, value_mode):
                     for item in emitted[key]) for key in ('inputs', 'outputs'))):
         raise DiagramError('Diagram native interface returned invalid C lines')
     return [[item.split('\n') for item in emitted[key]] for key in ('inputs', 'outputs')]
+
+
+def emit_scaffold(value_mode, width, out_width, digest, param_count, memory_limit=0):
+    """Emit and independently check the native C header, runner and main shell."""
+    from flow_scaffold_reference import reference_scaffold
+    spec = {'value_mode': value_mode, 'width': width, 'out_width': out_width,
+            'digest': digest, 'param_count': param_count, 'memory_limit': memory_limit}
+    emitted = encode(evaluate(with_arguments(_unit(SCAFFOLD_SOURCE), [spec]), fuel=1_000_000))
+    expected = reference_scaffold(**spec)
+    if emitted != expected:
+        raise DiagramError('Diagram native scaffold disagrees with Python reference')
+    return emitted
+
+
+def emit_case(value_mode, block, count):
+    """Emit and check a block opening and its parameter register declarations."""
+    from flow_scaffold_reference import reference_case
+    opener = None
+    registers = []
+    for start in range(0, max(1, count), BATCH):
+        size = min(BATCH, count - start)
+        spec = {'value_mode': value_mode, 'block': block, 'start': start, 'count': size}
+        emitted = encode(evaluate(with_arguments(_unit(CASE_SOURCE), [spec]), fuel=1_000_000))
+        if emitted != reference_case(**spec):
+            raise DiagramError('Diagram native case disagrees with Python reference')
+        if opener is not None and emitted['open'] != opener:
+            raise DiagramError('Diagram native case opening changed between batches')
+        opener = emitted['open']
+        registers.extend(emitted['regs'])
+    return opener, registers
