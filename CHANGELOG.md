@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha42
+
+- Flatten closed pair and record parameters into canonical typed scalar input ports for standalone native programs.
+- Pass static aggregates through direct helper calls and tail jumps, preserving argument evaluation order across branches.
+- Compare interpreter, functional VM, checked flow and native execution, including nested records, Unicode Text and deep pair-state recursion.
+
 ## 3.10.0-alpha41
 
 - Export pair and closed-record results through canonical typed scalar flow ports, including nested values and mixed Text/Int fields.

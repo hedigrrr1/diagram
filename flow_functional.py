@@ -22,7 +22,7 @@ def result_template(typ):
     """Canonical static result layout; records follow their checked field order."""
     if isinstance(typ, RecordType):
         if typ.tail is not None:
-            raise DiagramError('native flow aggregate return requires a closed record')
+            raise DiagramError('native flow aggregate boundary requires a closed record')
         return ('record', {name: result_template(field) for name, field in typ.fields})
     if isinstance(typ, Ty) and typ.name == 'Pair' and len(typ.args) == 2:
         return ('pair', result_template(typ.args[0]), result_template(typ.args[1]))
@@ -83,11 +83,12 @@ def function_parts(expr):
         typ = expr.type
         if not isinstance(typ, Ty) or typ.name != '->' or len(typ.args) != 2:
             raise DiagramError('flow compilation requires checked functions')
-        params.append(scalar_type(typ.args[0]))
-        names.append(expr.data[0])
+        layout = result_template(typ.args[0])
+        params.extend(result_types(layout))
+        names.append((expr.data[0], layout))
         expr = expr.children[0]
-    if not params:
-        raise DiagramError('flow compilation requires a function with scalar parameters')
+    if not names:
+        raise DiagramError('flow compilation requires a function')
     return tuple(params), result_types(result_template(expr.type)), expr, tuple(names)
 
 
@@ -189,6 +190,33 @@ class Compiler:
             saved.append(temporary)
         registers = [env[name] for name in saved]
         return block, registers, {name: value for name, value in env.items() if name not in saved}
+
+    def function_arguments(self, expressions, layouts, block, env):
+        saved = []
+        for expression, (_, layout) in zip(expressions, layouts):
+            block, shape, env = self.aggregate_value(expression, block, env)
+            for register in shape_refs(shape, layout):
+                temporary = f'\0flow{self.temporary}'
+                self.temporary += 1
+                env = {**env, temporary: register}
+                saved.append(temporary)
+        registers = [env[name] for name in saved]
+        return block, registers, {name: value for name, value in env.items() if name not in saved}
+
+    def parameter_bindings(self, layouts, env):
+        bindings = {}
+        index = 0
+
+        def next_register(_):
+            nonlocal index
+            register = env[f'\0arg{index}']
+            index += 1
+            return register
+
+        for name, layout in layouts:
+            shape = map_shape(layout, next_register)
+            bindings[name] = shape[1] if shape[0] == 'leaf' else shape
+        return bindings
 
     def graph_leaves(self, expr, shape):
         if expr.op == 'annotate':
@@ -515,9 +543,10 @@ class Compiler:
                     return block, outputs[0], env
             function = self.current_targets.get(name)
             if function is not None:
-                if len(args) != len(self.parts[function][0]):
+                layouts = self.parts[function][3]
+                if len(args) != len(layouts):
                     raise DiagramError(f'flow call to {name} has wrong arity')
-                block, regs, env = self.arguments(args, block, env)
+                block, regs, env = self.function_arguments(args, layouts, block, env)
                 reg = self.emit(block, 'call', self.targets[function], regs, result=scalar_type(expr.type))
                 return block, reg, env
             if name in ('fst', 'snd') and len(args) == 1:
@@ -567,8 +596,9 @@ class Compiler:
         if expr.op == 'app':
             name, args = self.op_call(expr)
             function = self.current_targets.get(name)
-            if function is not None and len(args) == len(self.parts[function][0]):
-                block, regs, env = self.arguments(args, block, env)
+            if function is not None and len(args) == len(self.parts[function][3]):
+                block, regs, env = self.function_arguments(
+                    args, self.parts[function][3], block, env)
                 self.blocks[block]['end'] = ['jump', self.targets[function], regs]
                 return
         if aggregate_type(expr.type):
@@ -604,10 +634,10 @@ class Compiler:
                                          [env[f'\0arg{index}'] for index in range(len(params))]]
         for name in self.names:
             target = self.targets[name]
-            _, self.current_result, body, params = self.parts[name]
+            _, self.current_result, body, layouts = self.parts[name]
             _, captured, visible = self.definitions[name]
-            block, env = self.prefix(captured, target, params)
-            env.update({param: env[f'\0arg{index}'] for index, param in enumerate(params)})
+            block, env = self.prefix(captured, target, self.parts[name][0])
+            env.update(self.parameter_bindings(layouts, env))
             self.current_targets = visible
             self.tail(body, block, env)
         blocks = []

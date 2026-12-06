@@ -23,7 +23,7 @@
 <rect x="48" y="40" width="7" height="86" rx="3" fill="url(#accent)"/>
 <text x="74" y="75" fill="#f1f8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="38" font-weight="800" letter-spacing="2">DIAGRAM / FIELD NOTES</text>
 <text x="76" y="111" fill="#b8c8db" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="20">From typed graphs toward a Diagram-written compiler</text>
-<text x="76" y="140" fill="#7590aa" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15" letter-spacing="1.4">RELEASE 3.10.0-alpha41  ·  SNAPSHOT 2026-12-06</text>
+<text x="76" y="140" fill="#7590aa" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15" letter-spacing="1.4">RELEASE 3.10.0-alpha42  ·  SNAPSHOT 2026-12-06</text>
 <rect x="48" y="166" width="294" height="116" rx="18" fill="#13223a" stroke="#294663"/>
 <rect x="70" y="184" width="39" height="3" rx="1.5" fill="url(#accent)"/>
 <text x="70" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">4</text>
@@ -36,14 +36,14 @@
 <text x="470" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">Int · Bool · Unit · Text</text>
 <rect x="668" y="166" width="294" height="116" rx="18" fill="#13223a" stroke="#294663"/>
 <rect x="690" y="184" width="39" height="3" rx="1.5" fill="url(#accent)"/>
-<text x="690" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">109</text>
+<text x="690" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">112</text>
 <text x="780" y="212" fill="#a8c3d9" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing=".8">FOCUSED FLOW TESTS</text>
-<text x="780" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">passed on alpha41</text>
+<text x="780" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">passed on alpha42</text>
 <rect x="978" y="166" width="294" height="116" rx="18" fill="#13223a" stroke="#294663"/>
 <rect x="1000" y="184" width="39" height="3" rx="1.5" fill="url(#accent)"/>
 <text x="1000" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">5/5</text>
 <text x="1090" y="212" fill="#a8c3d9" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing=".8">PORTABILITY JOBS</text>
-<text x="1090" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">alpha40 Tests workflow</text>
+<text x="1090" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">alpha41 Tests workflow</text>
 <text x="48" y="321" fill="#d5e4f2" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="18" font-weight="700" letter-spacing="1.5">ROADMAP TRACKS</text>
 <circle cx="960" cy="315" r="6" fill="#61e8bd"/>
 <text x="973" y="320" fill="#9cafc3" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700">SHIPPED</text>

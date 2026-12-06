@@ -53,6 +53,25 @@ class AggregateFlow(unittest.TestCase):
                     self.assertEqual(json.loads(result.stdout)['values'], list(ports))
         return flow
 
+    def compare_inputs(self, source, samples):
+        unit = prepare(source)
+        flow = compile_unit(unit)
+        for source_args, input_ports, source_value, output_ports in samples:
+            applied = with_arguments(unit, list(source_args))
+            for engine in ('interpreter', 'vm'):
+                self.assertEqual(encode(evaluate(applied, engine=engine)), source_value)
+            self.assertEqual(flow.run(list(input_ports)), output_ports)
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'aggregate-input')
+                for _, input_ports, _, output_ports in samples:
+                    args = [str(arg).lower() if isinstance(arg, bool) else str(arg)
+                            for arg in input_ports]
+                    result = subprocess.run([binary, *args], capture_output=True,
+                                            text=True, check=True)
+                    self.assertEqual(json.loads(result.stdout)['values'], list(output_ports))
+        return flow
+
     def test_pair_record_nested_open_and_shadowed_bindings(self):
         samples = [(3, 4), (-7, 2), (0, 0)]
         for source in (
@@ -293,11 +312,62 @@ class AggregateFlow(unittest.TestCase):
                 self.assertEqual(failure.returncode, 3)
                 self.assertIn('division by zero', failure.stderr)
 
+    def test_pair_and_record_input_ports(self):
+        flow = self.compare_inputs('fun p -> fst(p)+snd(p)', [
+            (([3, 4],), (3, 4), 7, (7,)),
+            (([-8, 2],), (-8, 2), -6, (-6,)),
+        ])
+        self.assertEqual(flow.params, ('Int', 'Int'))
+        source = ('fun (r: {tag: Text, pair: {right: Int, left: Int}}) -> '
+                  '(r.pair.left+r.pair.right,upper(r.tag))')
+        flow = self.compare_inputs(source, [
+            (({'tag': 'go', 'pair': {'right': 5, 'left': 3}},),
+             (3, 5, 'go'), [8, 'GO'], (8, 'GO')),
+            (({'pair': {'left': -2, 'right': 7}, 'tag': 'aé'},),
+             (-2, 7, 'aé'), [5, 'AÉ'], (5, 'AÉ')),
+        ])
+        self.assertEqual(flow.params, ('Int', 'Int', 'Text'))
+        self.assertEqual(flow.results, ('Int', 'Text'))
+
+    def test_internal_aggregate_arguments_preserve_order(self):
+        self.compare_inputs('let combine p = fst(p)+snd(p) in '
+                            'fun n -> combine((n+1,n+2))*2', [
+            ((4,), (4,), 22, (22,)),
+            ((-4,), (-4,), -10, (-10,)),
+        ])
+        self.compare_inputs('let f p q = fst(p)+snd(p)+q in '
+                            'fun n -> f((n+1,n+2),if n<0 then 3 else 4)', [
+            ((-4,), (-4,), -2, (-2,)),
+            ((4,), (4,), 15, (15,)),
+        ])
+        self.compare_inputs('let f x p = x+fst(p)+snd(p) in '
+                            'fun n -> f(n+1,if n<0 then (n,1) else (n,2))', [
+            ((-4,), (-4,), -6, (-6,)),
+            ((4,), (4,), 11, (11,)),
+        ])
+
+    def test_tail_recursive_pair_parameter_and_return(self):
+        source = ('let rec step n p = if n<=0 then p else '
+                  'step(n-1,(fst(p)+1,snd(p)+2)) in fun n -> step(n,(0,0))')
+        flow = self.compare_inputs(source, [
+            ((0,), (0,), [0, 0], (0, 0)),
+            ((50,), (50,), [50, 100], (50, 100)),
+        ])
+        self.assertEqual(flow.run([5000]), (5000, 10000))
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'pair-tail')
+                result = subprocess.run([binary, '5000'], capture_output=True,
+                                        text=True, check=True)
+                self.assertEqual(json.loads(result.stdout)['values'], [5000, 10000])
+
     def test_unsupported_dynamic_aggregate_boundaries_remain_explicit(self):
         with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
             compile_unit(prepare('fun n -> [n,n+1]'))
         with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
             compile_unit(prepare('fun pair -> fst(pair)'))
+        with self.assertRaisesRegex(DiagramError, 'closed record'):
+            compile_unit(prepare('fun r -> r.x'))
         with self.assertRaisesRegex(DiagramError, 'non-tail aggregate calls'):
             compile_unit(prepare('let make n=(n,n+1) in '
                                  'fun n -> let p=make(n) in fst(p)'))
