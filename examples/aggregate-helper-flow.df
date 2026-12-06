@@ -1,0 +1,9 @@
+let make n =
+  if n < 0 then {label="neg", pair=(n,n+1)}
+  else {pair=(n+2,n+3), label="pos"}
+in
+fun n ->
+  let result = make(n) in
+  {summary=result.label ++ ":" ++
+     to_text(fst(result.pair)+snd(result.pair)),
+   pair=result.pair}

@@ -125,6 +125,13 @@ class Compiler:
         target['types'].append(result)
         return register
 
+    def emit_many(self, block, target, args, results):
+        current = self.blocks[block]
+        register = len(current['types'])
+        current['ops'].append(['call_many', target, args, len(results)])
+        current['types'].extend(results)
+        return register
+
     def capture(self, block, env):
         names = tuple(env)
         regs = []
@@ -323,7 +330,26 @@ class Compiler:
         if expr.op == 'match' and aggregate_type(expr.type):
             return self.match(expr, block, env, tail=False, aggregate=True)
         if expr.op == 'app' and aggregate_type(expr.type):
-            raise DiagramError('native flow non-tail aggregate calls are not supported')
+            name, args = self.op_call(expr)
+            function = self.current_targets.get(name)
+            if function is None:
+                raise DiagramError('native flow aggregate call requires a direct compiled function')
+            layouts = self.parts[function][3]
+            if len(args) != len(layouts):
+                raise DiagramError(f'flow call to {name} has wrong arity')
+            block, regs, env = self.function_arguments(args, layouts, block, env)
+            layout = result_template(expr.type)
+            results = result_types(layout)
+            start = self.emit_many(block, self.targets[function], regs, results)
+            index = 0
+
+            def next_register(_):
+                nonlocal index
+                register = start + index
+                index += 1
+                return register
+
+            return block, map_shape(layout, next_register), env
         try:
             scalar_type(expr.type)
         except DiagramError as error:

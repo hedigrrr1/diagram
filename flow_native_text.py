@@ -236,6 +236,15 @@ def reference_operation(op, register):
                   f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1, memory);',
                   f'        if (status{register}) return status{register};',
                   f'        Value {dest} = cr{register}[0];']
+    elif tag == 'call_many':
+        target, refs, count = op[1:]
+        rows += [f'        if (depth >= {MAX_TEXT_DEPTH}) return 4;',
+                 f'        Value ca{register}[ARG_WIDTH] = {{0}};']
+        rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
+        rows += [f'        Value cr{register}[{max(1, count)}] = {{0}};',
+                 f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1, memory);',
+                 f'        if (status{register}) return status{register};']
+        rows += [f'        Value r{register+i} = cr{register}[{i}];' for i in range(count)]
     elif tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
         if tag in ('add', 'sub', 'mul'):
             fn, left, right = tag, f'r{op[1]}.n', f'r{op[2]}.n'
@@ -375,6 +384,7 @@ def reference_output(typ, i):
 
 
 def emit_c_text(program):
+    from flow_ir import operation_width
     from flow_diagram_codegen import emit_value_block, emit_case, emit_io, emit_scaffold
     if any(len(b.signature.params) > MAX_TEXT_WIDTH for b in program.blocks):
         raise DiagramError('native Text flow supports at most 64 parameters per block')
@@ -412,7 +422,7 @@ def emit_c_text(program):
             if emitted != expected:
                 raise DiagramError(f'Diagram Value codegen disagrees with Python for {op[0]}')
             lines += emitted
-            register += 1
+            register += operation_width(op)
         lines += tick()
         expected_end = reference_terminator(block.end)
         if diagram_end != expected_end:

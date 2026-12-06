@@ -18,7 +18,7 @@ def _unit():
 
 
 def _descriptor(block):
-    calls = [op[1] for op in block.ops if op[0] == 'call']
+    calls = [op[1] for op in block.ops if op[0] in ('call', 'call_many')]
     end = block.end
     if end[0] == 'return':
         term = {'constructor': 'Return', 'fields': []}
@@ -37,7 +37,7 @@ def _reference_map(program):
         block = program.blocks[pending.pop()]
         targets = []
         for instruction in block.ops:
-            if instruction[0] == 'call':
+            if instruction[0] in ('call', 'call_many'):
                 targets.append(instruction[1])
         ending = block.end
         if ending[0] == 'jump':
@@ -89,7 +89,7 @@ def prune(program):
         if mapping[old] < 0:
             continue
         for op in block['ops']:
-            if op[0] == 'call':
+            if op[0] in ('call', 'call_many'):
                 op[1] = mapping[op[1]]
         end = block['end']
         if end[0] == 'jump':

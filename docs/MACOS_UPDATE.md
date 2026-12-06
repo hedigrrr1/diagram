@@ -1,4 +1,4 @@
-# Update Diagram to 3.10.0-alpha42 on macOS
+# Update Diagram to 3.10.0-alpha43 on macOS
 
 The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
@@ -11,7 +11,7 @@ git pull --ff-only origin main
 python3.12 catlang.py --version
 ```
 
-The version command prints `diagram-language 3.10.0-alpha42`. If the checkout has local edits, save or commit them before pulling.
+The version command prints `diagram-language 3.10.0-alpha43`. If the checkout has local edits, save or commit them before pulling.
 
 Functional `.df` tokenization now runs in a Diagram-authored native helper when a C compiler is available. Python remains the parser, type checker and build driver. To compare the Python reference lexer, run a command with `DIAGRAM_LEXER=python`. See the [native lexer guide](ALPHA39_NATIVE_LEXER.md). The native helper is cached in `~/.cache/diagram/lexer` after its first use. The [README progress dashboard](../README.md) is generated from [release data](progress.json) and checked in CI.
 
@@ -132,6 +132,16 @@ python3.12 catlang.py flow-native-build examples/aggregate-ports-flow.df /tmp/di
 
 The executable prints `{"values":["GO",4,6]}`. The input ports are the label Text and position x/y Int values; the output ports are the uppercased label and next x/y values. See [aggregate input ports](ALPHA42_AGGREGATE_INPUTS.md) for the static layout and limits.
 
+A native helper can now return a pair or record to its caller for further computation:
+
+```sh
+python3.12 catlang.py flow-native-build examples/aggregate-helper-flow.df /tmp/diagram-helper
+/tmp/diagram-helper -4
+/tmp/diagram-helper 3
+```
+
+The results are `{"values":[-4,-3,"neg:-7"]}` and `{"values":[5,6,"pos:11"]}`. See [aggregate helper calls](ALPHA43_AGGREGATE_CALLS.md) for the checked multi-result call and static limits.
+
 Unicode character lookup now compiles to a standalone program:
 
 ```sh
@@ -204,12 +214,12 @@ python3.12 catlang.py flow-native-build /tmp/diagram-branch.flow.json /tmp/diagr
 
 ## Install from the release ZIP
 
-The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha42.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha43.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-mkdir -p diagram-alpha42-zip
-unzip -q diagram-github-v3.10.0-alpha42.zip -d diagram-alpha42-zip
-cd diagram-alpha42-zip/diagram
+mkdir -p diagram-alpha43-zip
+unzip -q diagram-github-v3.10.0-alpha43.zip -d diagram-alpha43-zip
+cd diagram-alpha43-zip/diagram
 python3.12 catlang.py --version
 ```

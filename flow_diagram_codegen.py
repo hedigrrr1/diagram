@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from core import DiagramError
+from flow_ir import operation_width
 from functional import encode
 from modules import ModuleLoader, evaluate, with_arguments
 
@@ -42,6 +43,8 @@ def _variant(op, dest, value_mode):
         return {'constructor': 'Const', 'fields': [value, dest]}
     if tag == 'call':
         return {'constructor': 'Call', 'fields': [op[1], list(op[2]), dest]}
+    if tag == 'call_many':
+        return {'constructor': 'CallMany', 'fields': [op[1], list(op[2]), dest, op[3]]}
     if tag in CONSTRUCTORS:
         return {'constructor': CONSTRUCTORS[tag], 'fields': [*op[1:], dest]}
     if value_mode and tag in TEXT_CONSTRUCTORS:
@@ -62,8 +65,11 @@ def _terminator(end):
 
 def emit_block(block, value_mode=False):
     """Return C lines for checked operations and the block terminator."""
-    rows = [_variant(op, len(block.signature.params) + index, value_mode)
-            for index, op in enumerate(block.ops)]
+    rows = []
+    register = len(block.signature.params)
+    for op in block.ops:
+        rows.append(_variant(op, register, value_mode))
+        register += operation_width(op)
     operations = []
     terminator = None
     for start in range(0, max(1, len(rows)), BATCH):

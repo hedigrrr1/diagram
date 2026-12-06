@@ -21,7 +21,7 @@ SCALARS = frozenset(VALUE_TYPES.values())
 
 def _operations():
     # Reuse scalar semantics while keeping artifact type checking independent
-    # of the source compiler. Every supported instruction has one result.
+    # of the source compiler. Primitive instructions have one result.
     def scalar_result(fn):
         return lambda *args: fn(*args)[0]
 
@@ -77,6 +77,11 @@ def _tag(instruction):
     return instruction[0]
 
 
+def operation_width(instruction):
+    """Number of new registers produced by one validated operation."""
+    return instruction[3] if instruction[0] == 'call_many' else 1
+
+
 @dataclass(frozen=True)
 class _Signature:
     params: tuple
@@ -105,17 +110,24 @@ def _operation(instruction, registers, signatures):
         typ = VALUE_TYPES.get(type(instruction[1]))
         if typ is None:
             raise DiagramError('invalid flow scalar constant')
-        return tuple(instruction), typ
+        return tuple(instruction), (typ,)
     if op == 'call' and len(instruction) == 3:
         target, args = _edge(instruction[1], instruction[2], registers, signatures)
         results = signatures[target].results
         if len(results) != 1:
             raise DiagramError('a call instruction requires one result')
-        return (op, target, args), results[0]
+        return (op, target, args), results
+    if op == 'call_many' and len(instruction) == 4:
+        target, args = _edge(instruction[1], instruction[2], registers, signatures)
+        count = instruction[3]
+        results = signatures[target].results
+        if type(count) is not int or count != len(results):
+            raise DiagramError('call_many result count mismatch')
+        return (op, target, args, count), results
     if op not in OPS:
         raise DiagramError(f'unknown or malformed flow operation {op}')
     domain, result, _ = OPS[op]
-    return (op, *_registers(instruction[1:], registers, domain, op)), result
+    return (op, *_registers(instruction[1:], registers, domain, op)), (result,)
 
 
 def _terminator(end, registers, signatures, results):
@@ -172,9 +184,9 @@ class Program:
             ops = []
             try:
                 for instruction in _array(block['ops'], 'operations'):
-                    row, typ = _operation(instruction, registers, signatures)
+                    row, types = _operation(instruction, registers, signatures)
                     ops.append(row)
-                    registers.append(typ)
+                    registers.extend(types)
                 end = _terminator(block['end'], registers, signatures, signature.results)
             except DiagramError as error:
                 raise DiagramError(f'flow block {index}: {error}') from error
@@ -240,8 +252,8 @@ class Program:
             if pc < len(block.ops):
                 op, *operands = block.ops[pc]
                 pc += 1
-                if op == 'call':
-                    target, refs = operands
+                if op in ('call', 'call_many'):
+                    target, refs = operands[:2]
                     callers.append((block, pc, registers))
                     block = self.blocks[target]
                     registers = [registers[ref] for ref in refs]
@@ -257,7 +269,7 @@ class Program:
                 if not callers:
                     return result
                 block, pc, registers = callers.pop()
-                registers.append(result[0])
+                registers.extend(result)
                 continue
             if end[0] == 'jump':
                 target, refs = end[1:]

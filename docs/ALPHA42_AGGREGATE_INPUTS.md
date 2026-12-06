@@ -12,3 +12,5 @@ The executable prints `{"values":["GO",4,6]}`. The input record has `label` and 
 The compiler saves flattened argument fields across later argument evaluation, including conditional aggregate arguments, and forwards them through checked block edges. It also maps incoming ports back to the parameter's static shape for field projection and destructuring. A tail-recursive pair-state example runs 5,000 iterations in checked flow and standalone native execution. Focused tests compare interpreter, functional VM, checked flow and native output for nested records, Unicode Text, direct calls and recursion.
 
 This is a static boundary layout. Open record rows, dynamic lists and ADTs, polymorphic leaves, and non-tail calls returning aggregates remain outside the native flow subset. Command-line Text arguments cannot contain NUL bytes because the host process argument interface cannot represent them. Python still parses, type checks and drives native builds; the resulting executable runs without Python.
+
+The next increment adds [non-tail aggregate helper calls](ALPHA43_AGGREGATE_CALLS.md) for closed static results.

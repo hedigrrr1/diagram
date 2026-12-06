@@ -155,6 +155,21 @@ class DiagramFold(unittest.TestCase):
         with self.assertRaises(DiagramError):
             with_arguments(unit, [bad])
 
+    def test_multi_result_call_preserves_later_register_facts(self):
+        source = ('let make n=(n+1,n+2) in fun n -> '
+                  'let p=make(n) in fst(p)+snd(p)+2*3')
+        original = compile_unit(prepare(source))
+        optimized = fold(original)
+        self.assertEqual(optimized.blocks[0].ops[0][0], 'call_many')
+        self.assertIn(('const', 6), optimized.blocks[0].ops)
+        for number in (-4, 0, 7):
+            self.assertEqual(optimized.run([number]), original.run([number]))
+        with tempfile.TemporaryDirectory() as directory:
+            binary = build_executable(optimized, Path(directory) / 'multi-call')
+            result = subprocess.run([binary, '7'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['values'], [23])
+
 
 if __name__ == '__main__':
     unittest.main()

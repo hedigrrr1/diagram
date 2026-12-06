@@ -361,6 +361,48 @@ class AggregateFlow(unittest.TestCase):
                                         text=True, check=True)
                 self.assertEqual(json.loads(result.stdout)['values'], [5000, 10000])
 
+    def test_non_tail_aggregate_helpers(self):
+        self.compare_inputs('let make n=(n+1,n+2) in '
+                            'fun n -> let p=make(n) in fst(p)+snd(p)', [
+            ((3,), (3,), 9, (9,)),
+            ((-4,), (-4,), -5, (-5,)),
+        ])
+        self.compare_inputs('let make n={right=n+2,left=n+1} in '
+                            'let sum (r:{left:Int,right:Int})=r.left+r.right in '
+                            'fun n -> sum(make(n))', [
+            ((3,), (3,), 9, (9,)),
+            ((-4,), (-4,), -5, (-5,)),
+        ])
+        self.compare_inputs('let make n=(n+0,"tag") in '
+                            'fun n -> let p=make(n) in to_text(fst(p))++snd(p)', [
+            ((3,), (3,), '3tag', ('3tag',)),
+            ((-4,), (-4,), '-4tag', ('-4tag',)),
+        ])
+        self.compare_inputs('let make n={x=n+1} in '
+                            'fun n -> let r=make(n) in r.x+1', [
+            ((3,), (3,), 5, (5,)),
+        ])
+        self.compare_inputs('let delta=3 in let make n=(n+delta,n+1) in '
+                            'fun n -> let p=make(n) in fst(p)+snd(p)', [
+            ((4,), (4,), 12, (12,)),
+        ])
+
+    def test_non_tail_aggregate_call_failure_propagates(self):
+        source = 'let make n=(1/n,n+1) in fun n -> let p=make(n) in fst(p)'
+        unit = prepare(source)
+        flow = compile_unit(unit)
+        for engine in ('interpreter', 'vm'):
+            with self.assertRaisesRegex(DiagramError, 'division by zero'):
+                evaluate(with_arguments(unit, [0]), engine=engine)
+        with self.assertRaisesRegex(DiagramError, 'division by zero'):
+            flow.run([0])
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'bad-call')
+                failure = subprocess.run([binary, '0'], capture_output=True, text=True)
+                self.assertEqual(failure.returncode, 3)
+                self.assertIn('division by zero', failure.stderr)
+
     def test_unsupported_dynamic_aggregate_boundaries_remain_explicit(self):
         with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
             compile_unit(prepare('fun n -> [n,n+1]'))
@@ -368,9 +410,8 @@ class AggregateFlow(unittest.TestCase):
             compile_unit(prepare('fun pair -> fst(pair)'))
         with self.assertRaisesRegex(DiagramError, 'closed record'):
             compile_unit(prepare('fun r -> r.x'))
-        with self.assertRaisesRegex(DiagramError, 'non-tail aggregate calls'):
-            compile_unit(prepare('let make n=(n,n+1) in '
-                                 'fun n -> let p=make(n) in fst(p)'))
+        with self.assertRaisesRegex(DiagramError, 'closed record'):
+            compile_unit(prepare('let get r=r.x in fun n -> get({x=n})'))
 
 
 if __name__ == '__main__':

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from core import DiagramError
-from flow_ir import OPS, Program
+from flow_ir import OPS, Program, operation_width
 from native import fits, _literal
 
 SUPPORTED = frozenset({'add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double',
@@ -36,6 +36,16 @@ def reference_operation(op, register):
                  f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1);',
                  f'        if (status{register}) return status{register};',
                  f'        int64_t {dest} = cr{register}[0];']
+        return rows
+    if tag == 'call_many':
+        target, refs, count = op[1:]
+        rows = ['        if (depth >= 1024) return 4;',
+                f'        int64_t ca{register}[ARG_WIDTH] = {{0}};']
+        rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
+        rows += [f'        int64_t cr{register}[{max(1, count)}] = {{0}};',
+                 f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1);',
+                 f'        if (status{register}) return status{register};']
+        rows += [f'        int64_t r{register+i} = cr{register}[{i}];' for i in range(count)]
         return rows
     if tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
         if tag in ('add', 'sub', 'mul'):
@@ -111,7 +121,7 @@ def emit_c(program):
                 if type(op[1]) not in (int, bool, type(None), str) or (type(op[1]) is int and not fits(op[1])):
                     raise DiagramError('native flow constant must fit signed 64-bit Int, Bool, Unit or Text')
                 uses_text |= type(op[1]) is str
-            elif op[0] != 'call' and op[0] not in SUPPORTED and op[0] not in TEXT_OPS:
+            elif op[0] not in ('call', 'call_many') and op[0] not in SUPPORTED and op[0] not in TEXT_OPS:
                 raise DiagramError(f'native flow does not support {op[0]}')
             uses_text |= op[0] in TEXT_OPS
     if uses_text:
@@ -150,7 +160,7 @@ def emit_c(program):
             if emitted != expected:
                 raise DiagramError(f'Diagram scalar codegen disagrees with Python for {op[0]}')
             lines += emitted
-            register += 1
+            register += operation_width(op)
         lines += tick()
         end = block.end
         if end[0] == 'return':

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha43
+
+- Add checked `call_many` flow instructions for direct non-tail helper calls returning static pairs and closed records.
+- Extend the flow interpreter, optimizer, Diagram-authored C emitters and host-native backends to preserve typed multi-result register positions.
+- Validate malformed counts and references, selected callee failures, captures, mixed Text fields and optimized native execution.
+
 ## 3.10.0-alpha42
 
 - Flatten closed pair and record parameters into canonical typed scalar input ports for standalone native programs.

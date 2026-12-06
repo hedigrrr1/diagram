@@ -48,11 +48,18 @@ def _record(op):
 
 
 def _proposals(analysis, block):
+    operations = []
+    for op in block['ops']:
+        if op[0] == 'call_many':
+            operations.extend({'constructor': 'Opaque', 'fields': []}
+                              for _ in range(op[3]))
+        else:
+            operations.append(_record(op))
     argument = {'params': len(block['params']),
-                'ops': [_record(op) for op in block['ops']]}
-    fuel = max(1_000_000, len(block['ops']) * 1_000)
+                'ops': operations}
+    fuel = max(1_000_000, len(operations) * 1_000)
     result = encode(evaluate(with_arguments(analysis, [argument]), fuel=fuel, engine='vm'))
-    if (type(result) is not list or len(result) != len(block['ops']) or
+    if (type(result) is not list or len(result) != len(operations) or
             any(type(item) is not dict or set(item) != {'folded', 'known', 'value', 'left', 'right'}
                 or type(item['folded']) is not bool or type(item['known']) is not bool
                 or any(type(item[key]) is not int for key in ('value', 'left', 'right'))
@@ -119,7 +126,18 @@ def fold(program: Program, compiler=None) -> Program:
             # This traversal checks proposals against the Python reference;
             # it does not choose which instructions to optimize.
             known = [None] * len(block['params'])
-            for op, item in zip(block['ops'], result):
+            position = 0
+            for op in block['ops']:
+                if op[0] == 'call_many':
+                    width = op[3]
+                    for item in result[position:position + width]:
+                        if item['folded'] or item['known']:
+                            raise DiagramError('Diagram constant analysis invented a call result')
+                    position += width
+                    known.extend([None] * width)
+                    continue
+                item = result[position]
+                position += 1
                 if op[0] == 'const':
                     if item['folded']:
                         raise DiagramError('Diagram constant analysis proposed an invalid constant')

@@ -13,3 +13,5 @@ The results are `{"values":[-4,-3,"negative"]}` and `{"values":[5,6,"positive"]}
 Focused tests compare the source interpreter, functional VM, checked flow and native executable. They cover reversed record construction order, nested mixed fields, top-level captures, an embedded NUL Text constant, a 5,000-step tail-recursive path and a failing expression confined to an unselected arm. An unchanged Text example is compared byte for byte with the previous generated C.
 
 This is a static boundary layout, which also gives future Diagram-written compiler helpers a way to return multiple scalar facts such as a token and cursor. Aggregate parameters, non-tail calls that return aggregates, dynamic lists and ADTs, and a general native heap remain open. Python still parses, type checks, lowers and orchestrates builds; the emitted program executes without Python.
+
+Later increments add [static aggregate inputs](ALPHA42_AGGREGATE_INPUTS.md) and [non-tail aggregate helper calls](ALPHA43_AGGREGATE_CALLS.md).

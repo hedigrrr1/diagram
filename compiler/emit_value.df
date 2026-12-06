@@ -2,6 +2,7 @@
 // The host validates IR and pre-encodes UTF-8 Text constants as C byte literals.
 pub type Instr = Const(Int,Int) | TextConst(Text,Int,Int)
   | Call(Int,[Int],Int)
+  | CallMany(Int,[Int],Int,Int)
   | Add(Int,Int,Int) | Sub(Int,Int,Int) | Mul(Int,Int,Int)
   | Neg(Int,Int) | Inc(Int,Int) | Dec(Int,Int) | Double(Int,Int)
   | Div(Int,Int,Int) | Mod(Int,Int,Int)
@@ -34,6 +35,11 @@ let rec assignments refs index dest = match refs with
       "        ca" ++ to_text(dest) ++ "[" ++ to_text(index) ++ "] = " ++ reg(r) ++ ";\n" ++
       assignments(tail, index + 1, dest)
 end in
+let rec call_results index count dest =
+  if index >= count then "" else
+  "\n        Value " ++ reg(dest + index) ++ " = cr" ++ to_text(dest) ++ "[" ++ to_text(index) ++ "];" ++
+  call_results(index + 1, count, dest)
+in
 let rec edge_assignments refs index prefix = match refs with
   | [] -> ""
   | [r, ..tail] ->
@@ -83,6 +89,15 @@ let emit op = match op with
       "        int status" ++ d ++ " = run_block(" ++ to_text(target) ++ ", ca" ++ d ++ ", cr" ++ d ++ ", fuel, depth + 1, memory);\n" ++
       "        if (status" ++ d ++ ") return status" ++ d ++ ";\n" ++
       "        Value " ++ reg(dest) ++ " = cr" ++ d ++ "[0];"
+  | CallMany(target,refs,dest,count) ->
+      let d = to_text(dest) in
+      "        if (depth >= 256) return 4;\n" ++
+      "        Value ca" ++ d ++ "[ARG_WIDTH] = {0};\n" ++
+      assignments(refs, 0, dest) ++
+      "        Value cr" ++ d ++ "[" ++ to_text(if count < 1 then 1 else count) ++ "] = {0};\n" ++
+      "        int status" ++ d ++ " = run_block(" ++ to_text(target) ++ ", ca" ++ d ++ ", cr" ++ d ++ ", fuel, depth + 1, memory);\n" ++
+      "        if (status" ++ d ++ ") return status" ++ d ++ ";" ++
+      call_results(0, count, dest)
   | Add(a,b,dest) -> checked("add",val(a),val(b),dest)
   | Sub(a,b,dest) -> checked("sub",val(a),val(b),dest)
   | Mul(a,b,dest) -> checked("mul",val(a),val(b),dest)
