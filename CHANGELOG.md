@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha40
+
+- Add a GitHub README progress dashboard generated from a checked-in metrics and milestone snapshot, with an SVG freshness gate in CI.
+- Cache the Diagram-authored native lexer across processes, key it to source and bootstrap inputs, validate its flow digest and rebuild corrupted cache entries.
+- Update RV64 CI to install Ubuntu's `qemu-system-riscv` package and check the required executable before guest tests.
+
 ## 3.10.0-alpha39
 
 - Run functional source tokenization through a Diagram-authored native helper, with checked-in C bootstrap, flow digest checks and strict span validation.

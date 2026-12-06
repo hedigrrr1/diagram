@@ -2,9 +2,15 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from hashlib import sha256
 import os
 from pathlib import Path
+import platform
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 
 from core import DiagramError
 
@@ -22,8 +28,42 @@ def _helper():
     global _building
     _building = True
     try:
-        from flow_native_bootstrap import _build_helper
-        return _build_helper(SOURCE, BOOTSTRAP, 'lexer')
+        from flow_native_bootstrap import _build_helper, _expected_digest
+        compiler = os.environ.get('CC', 'cc')
+        resolved = shutil.which(compiler)
+        if resolved is None:
+            return None
+        expected = _expected_digest(SOURCE)
+        identity = b'\0'.join((SOURCE.read_bytes(), BOOTSTRAP.read_bytes(),
+                               resolved.encode(), sys.platform.encode(),
+                               platform.machine().encode(), b'-std=c11 -O2'))
+        key = sha256(identity).hexdigest()
+        base = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'diagram' / 'lexer'
+        try:
+            base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        except OSError:
+            return _build_helper(SOURCE, BOOTSTRAP, 'lexer')
+        binary = base / key
+        if binary.is_file():
+            try:
+                result = subprocess.run((str(binary), '--digest'), capture_output=True,
+                                        text=True, timeout=10)
+                if result.returncode == 0 and result.stdout.strip() == expected:
+                    return None, binary
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            binary.unlink(missing_ok=True)
+        helper = _build_helper(SOURCE, BOOTSTRAP, 'lexer')
+        if helper is None:
+            return None
+        try:
+            with tempfile.TemporaryDirectory(prefix='.diagram-lexer-', dir=base) as directory:
+                staged = Path(directory) / 'lexer'
+                shutil.copy2(helper[1], staged)
+                os.replace(staged, binary)
+            return helper[0], binary
+        except OSError:
+            return helper
     finally:
         _building = False
 

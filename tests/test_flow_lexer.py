@@ -1,5 +1,6 @@
 """Differential checks for the Diagram-authored native functional lexer."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,13 +11,34 @@ from unittest.mock import patch
 
 from core import DiagramError
 from flow_functional import compile_unit
-from flow_lexer import scan
+from flow_lexer import _helper, scan
 from flow_native import build_executable
 from functional import TOKEN, Parser, encode
 from modules import evaluate, prepare, with_arguments
 
 
 class NativeLexer(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_cached_native_helper_is_reused_and_rebuilt_if_corrupt(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.dict(os.environ, {'XDG_CACHE_HOME': directory}):
+            _helper.cache_clear()
+            first = _helper()
+            self.assertTrue(first[1].is_file())
+            _helper.cache_clear()
+            with patch('flow_native_bootstrap._build_helper',
+                       side_effect=AssertionError('cache hit rebuilt helper')):
+                self.assertEqual(_helper()[1], first[1])
+            first[1].write_text('corrupt binary')
+            first[1].chmod(0o700)
+            _helper.cache_clear()
+            repaired = _helper()
+            self.assertEqual(repaired[1], first[1])
+            result = subprocess.run([repaired[1], '--digest'], capture_output=True,
+                                    text=True, check=True)
+            self.assertEqual(len(result.stdout.strip()), 64)
+        _helper.cache_clear()
+
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_bootstrap_is_reproducible(self):
         root = Path(__file__).resolve().parents[1]

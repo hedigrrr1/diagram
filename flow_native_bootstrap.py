@@ -24,12 +24,16 @@ IO_SOURCE = ROOT / 'compiler' / 'emit_io_native.df'
 IO_BOOTSTRAP = ROOT / 'bootstrap' / 'emit_io.c'
 
 
+def _expected_digest(source):
+    return sha256(compile_unit(ModuleLoader.for_file(source).functional(source))
+                  .dumps().encode()).hexdigest()
+
+
 def _build_helper(source, bootstrap, label):
     compiler = os.environ.get('CC', 'cc')
     if shutil.which(compiler) is None:
         return None
-    expected = sha256(compile_unit(ModuleLoader.for_file(source).functional(source))
-                      .dumps().encode()).hexdigest()
+    expected = _expected_digest(source)
     directory = tempfile.TemporaryDirectory(prefix=f'diagram-{label}-helper-')
     binary = Path(directory.name) / label
     try:

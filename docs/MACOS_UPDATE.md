@@ -1,4 +1,4 @@
-# Update Diagram to 3.10.0-alpha39 on macOS
+# Update Diagram to 3.10.0-alpha40 on macOS
 
 The Git checkout is `~/Downloads/diagram`, with `origin` set to `mrb-eel/diagram`. Use Python 3.12 for the commands below.
 
@@ -11,9 +11,9 @@ git pull --ff-only origin main
 python3.12 catlang.py --version
 ```
 
-The version command prints `diagram-language 3.10.0-alpha39`. If the checkout has local edits, save or commit them before pulling.
+The version command prints `diagram-language 3.10.0-alpha40`. If the checkout has local edits, save or commit them before pulling.
 
-Functional `.df` tokenization now runs in a Diagram-authored native helper when a C compiler is available. Python remains the parser, type checker and build driver. To compare the Python reference lexer, run a command with `DIAGRAM_LEXER=python`. See the [native lexer guide](ALPHA39_NATIVE_LEXER.md).
+Functional `.df` tokenization now runs in a Diagram-authored native helper when a C compiler is available. Python remains the parser, type checker and build driver. To compare the Python reference lexer, run a command with `DIAGRAM_LEXER=python`. See the [native lexer guide](ALPHA39_NATIVE_LEXER.md). The native helper is cached in `~/.cache/diagram/lexer` after its first use. The [README progress dashboard](../README.md) is generated from [release data](progress.json) and checked in CI.
 
 ## Build and run a standalone program
 
@@ -185,12 +185,12 @@ python3.12 catlang.py flow-native-build /tmp/diagram-branch.flow.json /tmp/diagr
 
 ## Install from the release ZIP
 
-The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha39.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
+The ZIP has one `diagram/` root. Download `diagram-github-v3.10.0-alpha40.zip` into `~/Downloads`, then extract it in a separate directory if you want a standalone copy. Keep using the Git checkout for incremental updates.
 
 ```sh
 cd ~/Downloads
-mkdir -p diagram-alpha39-zip
-unzip -q diagram-github-v3.10.0-alpha39.zip -d diagram-alpha39-zip
-cd diagram-alpha39-zip/diagram
+mkdir -p diagram-alpha40-zip
+unzip -q diagram-github-v3.10.0-alpha40.zip -d diagram-alpha40-zip
+cd diagram-alpha40-zip/diagram
 python3.12 catlang.py --version
 ```
