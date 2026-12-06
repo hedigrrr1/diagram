@@ -1,0 +1,80 @@
+// Source token spans from Diagram. A span is start:length; in Unicode code points.
+// An invalid token ends the output with !offset.
+let letter c = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 in
+let digit c = c >= 48 && c <= 57 in
+let alnum c = letter(c) || digit(c) in
+let space c =
+  (c >= 9 && c <= 13) || (c >= 28 && c <= 32) ||
+  c == 133 || c == 160 || c == 5760 ||
+  (c >= 8192 && c <= 8202) || c == 8232 || c == 8233 ||
+  c == 8239 || c == 8287 || c == 12288
+in
+let single c =
+  c == 40 || c == 41 || c == 123 || c == 125 ||
+  c == 91 || c == 93 || c == 60 || c == 62 ||
+  c == 58 || c == 46 || c == 44 || c == 59 ||
+  c == 61 || c == 124 || c == 43 || c == 42 ||
+  c == 47 || c == 37 || c == 45
+in
+let two a b =
+  (eq_text(a,":") && eq_text(b,":")) ||
+  (eq_text(a,"-") && eq_text(b,">")) ||
+  (eq_text(a,"=") && eq_text(b,"=")) ||
+  (eq_text(a,"!") && eq_text(b,"=")) ||
+  (eq_text(a,"<") && eq_text(b,"=")) ||
+  (eq_text(a,">") && eq_text(b,"=")) ||
+  (eq_text(a,"&") && eq_text(b,"&")) ||
+  (eq_text(a,"|") && eq_text(b,"|")) ||
+  (eq_text(a,"+") && eq_text(b,"+"))
+in
+let rec run source i kind =
+  let c = codepoint_at(source,i) in
+  if c < 0 then i
+  else if kind == 0 && space(c) then run(source,i+1,kind)
+  else if kind == 1 && digit(c) then run(source,i+1,kind)
+  else if kind == 2 && alnum(c) then run(source,i+1,kind)
+  else i
+in
+let rec comment source i =
+  let c = char_at(source,i) in
+  if eq_text(c,"") || eq_text(c,"\n") then i
+  else comment(source,i+1)
+in
+let rec string_end source i =
+  let c = char_at(source,i) in
+  if eq_text(c,"") || eq_text(c,"\n") then -1
+  else if eq_text(c,"\"") then i+1
+  else if eq_text(c,"\\") then
+    let next = char_at(source,i+1) in
+    if eq_text(next,"") || eq_text(next,"\n") then -1
+    else string_end(source,i+2)
+  else string_end(source,i+1)
+in
+let span start stop = to_text(start) ++ ":" ++ to_text(stop-start) ++ ";" in
+let rec scan source i acc limit =
+  if i == length(source) || i >= limit then acc
+  else
+    let c = codepoint_at(source,i) in
+    let ch = char_at(source,i) in
+    let next = char_at(source,i+1) in
+    if space(c) then
+      let stop = run(source,i+1,0) in
+      scan(source,stop,acc ++ span(i,stop),limit)
+    else if c == 47 && eq_text(next,"/") then
+      let stop = comment(source,i+2) in
+      scan(source,stop,acc ++ span(i,stop),limit)
+    else if c == 34 then
+      let stop = string_end(source,i+1) in
+      if stop < 0 then acc ++ "!" ++ to_text(i)
+      else scan(source,stop,acc ++ span(i,stop),limit)
+    else if digit(c) then
+      let stop = run(source,i+1,1) in
+      scan(source,stop,acc ++ span(i,stop),limit)
+    else if letter(c) then
+      let stop = run(source,i+1,2) in
+      scan(source,stop,acc ++ span(i,stop),limit)
+    else if two(ch,next) then scan(source,i+2,acc ++ span(i,i+2),limit)
+    else if single(c) then scan(source,i+1,acc ++ span(i,i+1),limit)
+    else acc ++ "!" ++ to_text(i)
+in
+fun source start limit -> scan(source,start,"",limit)

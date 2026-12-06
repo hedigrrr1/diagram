@@ -1,0 +1,109 @@
+"""Differential checks for the Diagram-authored native functional lexer."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from core import DiagramError
+from flow_functional import compile_unit
+from flow_lexer import scan
+from flow_native import build_executable
+from functional import TOKEN, Parser, encode
+from modules import evaluate, prepare, with_arguments
+
+
+class NativeLexer(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_bootstrap_is_reproducible(self):
+        root = Path(__file__).resolve().parents[1]
+        generated = subprocess.run(
+            [sys.executable, str(root / 'catlang.py'), 'flow-native-c',
+             str(root / 'compiler' / 'lex_spans.df'), '--no-diagram-fold'],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(generated.stdout,
+                         (root / 'bootstrap' / 'lex_spans.c').read_text())
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_repository_sources_match_python_reference(self):
+        root = Path(__file__).resolve().parents[1]
+        files = (sorted((root / 'compiler').glob('*.df')) +
+                 sorted((root / 'examples').rglob('*.df')) +
+                 sorted((root / 'stdlib').rglob('*.df')))
+        self.assertGreater(len(files), 40)
+        for path in files:
+            source = path.read_text()
+            expected = []
+            offset = 0
+            while offset < len(source):
+                match = TOKEN.match(source, offset)
+                if match is None:
+                    raise AssertionError(f'Python lexer rejected repository source {path} at {offset}')
+                expected.append((offset, match.end() - offset))
+                offset = match.end()
+            with self.subTest(path=path.relative_to(root)):
+                self.assertEqual(scan(source), expected)
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_unicode_errors_and_parser_use_native_spans(self):
+        sources = ['let x = "é🙂\\n" in x', '// comment\nfun x -> x+1',
+                   'a\u2003b', ':: -> == != <= >= && || ++ (){}[]<>:.,;=|+*/%-']
+        for source in sources:
+            expected = []
+            offset = 0
+            while offset < len(source):
+                match = TOKEN.match(source, offset)
+                self.assertIsNotNone(match)
+                expected.append((offset, match.end() - offset))
+                offset = match.end()
+            self.assertEqual(scan(source), expected)
+        with patch('flow_lexer.scan', wraps=scan) as native:
+            Parser('fun x -> x+1')
+            self.assertTrue(native.called)
+        for source, offset in [('x!y', 1), ('"bad\\\n', 0), ('é', 0)]:
+            with self.subTest(source=source), self.assertRaisesRegex(
+                    DiagramError, f'unexpected character at offset {offset}'):
+                Parser(source)
+        with patch.dict('os.environ', {'DIAGRAM_LEXER': 'python'}):
+            self.assertIsNone(scan('fun x -> x'))
+            self.assertEqual(Parser('fun x -> x').ts[:3], ['fun', 'x', '->'])
+        with patch('flow_lexer._helper', return_value=None):
+            self.assertIsNone(scan('fun x -> x'))
+            self.assertEqual(Parser('fun x -> x').ts[:3], ['fun', 'x', '->'])
+
+    def test_invalid_helper_spans_are_rejected(self):
+        with patch('flow_lexer._helper', return_value=(None, None)), \
+             patch('flow_native_bootstrap._fragment', return_value='0:999;'):
+            with self.assertRaisesRegex(DiagramError, 'invalid span boundary'):
+                scan('abc')
+
+    def test_unicode_lookup_parity(self):
+        unit = prepare('fun text index -> (char_at(text,index),codepoint_at(text,index))')
+        samples = [('aé🙂z', -1, '', -1), ('aé🙂z', 0, 'a', 97),
+                   ('aé🙂z', 1, 'é', 233), ('aé🙂z', 2, '🙂', 128578),
+                   ('aé🙂z', 3, 'z', 122), ('aé🙂z', 4, '', -1),
+                   ('', 0, '', -1)]
+        for source, index, char, point in samples:
+            applied = with_arguments(unit, [source, index])
+            self.assertEqual(encode(evaluate(applied)), [char, point])
+            self.assertEqual(encode(evaluate(applied, engine='vm')), [char, point])
+        for expression, position in [('char_at(text,index)', 0),
+                                     ('codepoint_at(text,index)', 1)]:
+            flow = compile_unit(prepare(f'fun text index -> {expression}'))
+            for source, index, char, point in samples:
+                self.assertEqual(flow.run([source, index]), ((char, point)[position],))
+            if shutil.which('cc'):
+                with tempfile.TemporaryDirectory() as directory:
+                    binary = build_executable(flow, Path(directory) / 'lookup')
+                    for source, index, char, point in samples:
+                        result = subprocess.run([binary, source, str(index)],
+                                                capture_output=True, text=True, check=True)
+                        self.assertEqual(json.loads(result.stdout)['values'],
+                                         [(char, point)[position]])
+
+
+if __name__ == '__main__':
+    unittest.main()

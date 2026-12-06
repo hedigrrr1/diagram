@@ -506,7 +506,8 @@ class Compiler:
             if primitive not in {'add', 'sub', 'mul', 'neg', 'not', 'eq_int',
                                  'lt_int', 'le_int', 'gt_int', 'ge_int',
                                  'div_int', 'mod_int', 'upper', 'reverse',
-                                 'concat', 'length', 'to_text', 'eq_text'}:
+                                 'concat', 'length', 'to_text', 'eq_text',
+                                 'char_at', 'codepoint_at'}:
                 raise DiagramError(f'flow compilation does not support call {name}')
             block, regs, env = self.arguments(args, block, env)
             reg = self.emit(block, primitive, *regs, result=scalar_type(expr.type))

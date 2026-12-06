@@ -1,0 +1,1 @@
+fun text index -> char_at(text,index)

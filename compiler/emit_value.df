@@ -9,7 +9,8 @@ pub type Instr = Const(Int,Int) | TextConst(Text,Int,Int)
   | Lt(Int,Int,Int) | Le(Int,Int,Int)
   | Gt(Int,Int,Int) | Ge(Int,Int,Int) | Not(Int,Int)
   | Upper(Int,Int) | Reverse(Int,Int) | Concat(Int,Int,Int)
-  | Length(Int,Int) | ToText(Int,Int) | EqText(Int,Int,Int);
+  | Length(Int,Int) | ToText(Int,Int) | EqText(Int,Int,Int)
+  | CharAt(Int,Int,Int) | CodepointAt(Int,Int,Int);
 pub type End = Return([Int]) | Jump(Int,[Int])
   | Branch(Int,Int,[Int],Int,[Int]);
 let reg n = "r" ++ to_text(n) in
@@ -115,6 +116,40 @@ let emit op = match op with
       let left = reg(a) in let right = reg(b) in
       "        Value " ++ reg(dest) ++ " = {.n=" ++ left ++ ".len == " ++ right ++ ".len && " ++
       "(!" ++ left ++ ".len || !memcmp(" ++ left ++ ".s, " ++ right ++ ".s, " ++ left ++ ".len))};"
+  | CharAt(a,b,dest) ->
+      let source = reg(a) in let index = val(b) in let d = to_text(dest) in
+      "        Value r" ++ d ++ " = {.s=(const unsigned char*)\"\", .len=0};\n" ++
+      "        if (" ++ index ++ " >= 0) {\n" ++
+      "          size_t char_pos" ++ d ++ " = 0;\n" ++
+      "          int64_t char_index" ++ d ++ " = 0;\n" ++
+      "          uint32_t char_cp" ++ d ++ ";\n" ++
+      "          while (char_pos" ++ d ++ " < " ++ source ++ ".len && char_index" ++ d ++ " < " ++ index ++ ") {\n" ++
+      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
+      "            ++char_index" ++ d ++ ";\n" ++
+      "          }\n" ++
+      "          if (char_pos" ++ d ++ " < " ++ source ++ ".len) {\n" ++
+      "            size_t char_start" ++ d ++ " = char_pos" ++ d ++ ";\n" ++
+      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
+      "            r" ++ d ++ ".s = " ++ source ++ ".s + char_start" ++ d ++ ";\n" ++
+      "            r" ++ d ++ ".len = char_pos" ++ d ++ " - char_start" ++ d ++ ";\n" ++
+      "          }\n" ++
+      "        }"
+  | CodepointAt(a,b,dest) ->
+      let source = reg(a) in let index = val(b) in let d = to_text(dest) in
+      "        Value r" ++ d ++ " = {.n=-1};\n" ++
+      "        if (" ++ index ++ " >= 0) {\n" ++
+      "          size_t char_pos" ++ d ++ " = 0;\n" ++
+      "          int64_t char_index" ++ d ++ " = 0;\n" ++
+      "          uint32_t char_cp" ++ d ++ ";\n" ++
+      "          while (char_pos" ++ d ++ " < " ++ source ++ ".len && char_index" ++ d ++ " < " ++ index ++ ") {\n" ++
+      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
+      "            ++char_index" ++ d ++ ";\n" ++
+      "          }\n" ++
+      "          if (char_pos" ++ d ++ " < " ++ source ++ ".len) {\n" ++
+      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
+      "            r" ++ d ++ ".n = (int64_t)char_cp" ++ d ++ ";\n" ++
+      "          }\n" ++
+      "        }"
   | Upper(a,dest) -> text_call("text_upper",reg(a),dest,", memory")
   | Reverse(a,dest) -> text_call("text_reverse",reg(a),dest,", memory")
   | Concat(a,b,dest) -> text_call("text_concat",reg(a) ++ ", " ++ reg(b),dest,", memory")

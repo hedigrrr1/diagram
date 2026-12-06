@@ -265,6 +265,38 @@ def reference_operation(op, register):
         left, right = f'r{op[1]}', f'r{op[2]}'
         rows.append(f'        Value {dest} = {{.n={left}.len == {right}.len && '
                     f'(!{left}.len || !memcmp({left}.s, {right}.s, {left}.len))}};')
+    elif tag == 'char_at':
+        source, index = f'r{op[1]}', f'r{op[2]}.n'
+        rows += [f'        Value {dest} = {{.s=(const unsigned char*)"", .len=0}};',
+                 f'        if ({index} >= 0) {{',
+                 f'          size_t char_pos{register} = 0;',
+                 f'          int64_t char_index{register} = 0;',
+                 f'          uint32_t char_cp{register};',
+                 f'          while (char_pos{register} < {source}.len && char_index{register} < {index}) {{',
+                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
+                 f'            ++char_index{register};',
+                 '          }',
+                 f'          if (char_pos{register} < {source}.len) {{',
+                 f'            size_t char_start{register} = char_pos{register};',
+                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
+                 f'            {dest}.s = {source}.s + char_start{register};',
+                 f'            {dest}.len = char_pos{register} - char_start{register};',
+                 '          }', '        }']
+    elif tag == 'codepoint_at':
+        source, index = f'r{op[1]}', f'r{op[2]}.n'
+        rows += [f'        Value {dest} = {{.n=-1}};',
+                 f'        if ({index} >= 0) {{',
+                 f'          size_t char_pos{register} = 0;',
+                 f'          int64_t char_index{register} = 0;',
+                 f'          uint32_t char_cp{register};',
+                 f'          while (char_pos{register} < {source}.len && char_index{register} < {index}) {{',
+                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
+                 f'            ++char_index{register};',
+                 '          }',
+                 f'          if (char_pos{register} < {source}.len) {{',
+                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
+                 f'            {dest}.n = (int64_t)char_cp{register};',
+                 '          }', '        }']
     elif tag in ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int'):
         cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
                'gt_int': '>', 'ge_int': '>='}[tag]

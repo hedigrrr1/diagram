@@ -14,7 +14,8 @@ from native import fits, _literal
 SUPPORTED = frozenset({'add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double',
                        'eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int',
                        'not', 'div_int', 'mod_int'})
-TEXT_OPS = frozenset({'upper', 'reverse', 'concat', 'length', 'to_text', 'eq_text'})
+TEXT_OPS = frozenset({'upper', 'reverse', 'concat', 'length', 'to_text', 'eq_text',
+                      'char_at', 'codepoint_at'})
 MAX_BLOCKS = 512
 MAX_OPS = 10000
 

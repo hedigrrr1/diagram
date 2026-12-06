@@ -401,14 +401,23 @@ class Parser:
         self.public_types = set()
         self.offsets = []
         self.match_sites = {}
-        self.ts=[]; i=0
-        while i<len(s):
-            m=TOKEN.match(s,i)
-            if not m: raise DiagramError(f'unexpected character at offset {i}: {s[i]!r}')
-            t=m.group(); i=m.end()
+        self.ts=[]
+        from flow_lexer import scan
+        spans = scan(s)
+        if spans is None:
+            spans = []
+            i = 0
+            while i < len(s):
+                m = TOKEN.match(s, i)
+                if not m:
+                    raise DiagramError(f'unexpected character at offset {i}: {s[i]!r}')
+                spans.append((i, m.end() - i))
+                i = m.end()
+        for start, size in spans:
+            t = s[start:start + size]
             if not t.isspace() and not t.startswith('//'):
                 self.ts.append(t)
-                self.offsets.append(m.start())
+                self.offsets.append(start)
         self.ts.append('<EOF>'); self.offsets.append(len(s)); self.i=0
     def peek(self): return self.ts[self.i]
     def mark(self, node, index):
@@ -855,6 +864,10 @@ def setup(decls, diagrams, *, public_names=None, interfaces=None):
     mono('concat',arrows(TEXT,TEXT,TEXT),Builtin(lambda left,right:left+right,2))
     mono('eq_text',arrows(TEXT,TEXT,BOOL),Builtin(lambda left,right:left==right,2))
     mono('length',arrow(TEXT,INT),Builtin(len,1))
+    mono('char_at',arrows(TEXT,INT,TEXT),Builtin(
+        lambda value,index: value[index:index+1] if 0 <= index < len(value) else '',2))
+    mono('codepoint_at',arrows(TEXT,INT,INT),Builtin(
+        lambda value,index: ord(value[index]) if 0 <= index < len(value) else -1,2))
     mono('to_text',arrow(INT,TEXT),Builtin(decimal_text,1))
     for op in ('add','sub','mul','neg','not','eq_int','lt_int','le_int','gt_int','ge_int','div_int','mod_int','concat'):
         env['#operator:'+op], vals['#operator:'+op] = env[op], vals[op]

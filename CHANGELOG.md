@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha39
+
+- Run functional source tokenization through a Diagram-authored native helper, with checked-in C bootstrap, flow digest checks and strict span validation.
+- Add total Unicode `char_at` and `codepoint_at` operations across interpreter, functional VM, checked flow and standalone native execution.
+- Keep the Python regex lexer as a reference and fallback; compare native spans across repository source, Unicode whitespace and malformed input.
+
 ## 3.10.0-alpha38
 
 - Join whole pair and record values selected by `match` through typed scalar block edges, aligning record fields by name.

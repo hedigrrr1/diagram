@@ -20,7 +20,8 @@ CONSTRUCTORS = {'add': 'Add', 'sub': 'Sub', 'mul': 'Mul', 'neg': 'Neg',
                 'gt_int': 'Gt', 'ge_int': 'Ge', 'not': 'Not'}
 TEXT_CONSTRUCTORS = {'upper': 'Upper', 'reverse': 'Reverse',
                      'concat': 'Concat', 'length': 'Length', 'to_text': 'ToText',
-                     'eq_text': 'EqText'}
+                     'eq_text': 'EqText', 'char_at': 'CharAt',
+                     'codepoint_at': 'CodepointAt'}
 BATCH = 128
 
 
