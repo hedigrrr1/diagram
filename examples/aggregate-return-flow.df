@@ -1,0 +1,5 @@
+fun n ->
+  if n < 0 then
+    {pair=(n,n+1), tag="negative"}
+  else
+    {tag="positive", pair=(n+2,n+3)}

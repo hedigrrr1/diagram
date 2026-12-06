@@ -1,11 +1,11 @@
 {
-  "version": "3.10.0-alpha40",
+  "version": "3.10.0-alpha41",
   "snapshot": "2026-12-06",
   "metrics": [
     {"value": "4", "label": "DIAGRAM-NATIVE STAGES", "detail": "lexer + 3 C emitters"},
     {"value": "4", "label": "STANDALONE SCALAR TYPES", "detail": "Int · Bool · Unit · Text"},
-    {"value": "105", "label": "FOCUSED FLOW TESTS", "detail": "passed on alpha40"},
-    {"value": "5/5", "label": "PORTABILITY JOBS", "detail": "alpha39 Tests workflow"}
+    {"value": "109", "label": "FOCUSED FLOW TESTS", "detail": "passed on alpha41"},
+    {"value": "5/5", "label": "PORTABILITY JOBS", "detail": "alpha40 Tests workflow"}
   ],
   "tracks": [
     {"title": "LANGUAGE", "summary": "ML-style source and typed computation graphs", "items": [
@@ -23,7 +23,7 @@
     {"title": "RUNTIME", "summary": "Standalone execution without Python", "items": [
       {"label": "scalar binary", "status": "shipped"},
       {"label": "Unicode Text", "status": "shipped"},
-      {"label": "aggregate ABI", "status": "open"},
+      {"label": "aggregate ports", "status": "partial"},
       {"label": "native effects", "status": "open"}
     ]},
     {"title": "TOOLING", "summary": "Everyday language experience", "items": [

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.0-alpha41
+
+- Export pair and closed-record results through canonical typed scalar flow ports, including nested values and mixed Text/Int fields.
+- Preserve source-order evaluation, selected-arm failure behavior, top-level captures and tail recursion without a runtime aggregate allocation.
+- Compare interpreter, functional VM, checked flow and standalone execution; keep aggregate parameters and non-tail aggregate calls outside the native subset.
+
 ## 3.10.0-alpha40
 
 - Add a GitHub README progress dashboard generated from a checked-in metrics and milestone snapshot, with an SVG freshness gate in CI.

@@ -1,4 +1,4 @@
-"""Compile monomorphic scalar functions to checked control-flow blocks."""
+"""Compile monomorphic scalar-input functions to checked flow blocks."""
 from __future__ import annotations
 
 from core import DiagramError
@@ -16,6 +16,27 @@ def scalar_type(typ):
 def aggregate_type(typ):
     return (isinstance(typ, RecordType) or
             isinstance(typ, Ty) and typ.name == 'Pair' and len(typ.args) == 2)
+
+
+def result_template(typ):
+    """Canonical static result layout; records follow their checked field order."""
+    if isinstance(typ, RecordType):
+        if typ.tail is not None:
+            raise DiagramError('native flow aggregate return requires a closed record')
+        return ('record', {name: result_template(field) for name, field in typ.fields})
+    if isinstance(typ, Ty) and typ.name == 'Pair' and len(typ.args) == 2:
+        return ('pair', result_template(typ.args[0]), result_template(typ.args[1]))
+    return ('leaf', scalar_type(typ))
+
+
+def result_types(template):
+    if template[0] == 'leaf':
+        return (template[1],)
+    if template[0] == 'pair':
+        return result_types(template[1]) + result_types(template[2])
+    if template[0] == 'record':
+        return tuple(kind for field in template[1].values() for kind in result_types(field))
+    raise DiagramError('invalid compiler result layout')
 
 
 def map_shape(shape, leaf):
@@ -66,8 +87,8 @@ def function_parts(expr):
         names.append(expr.data[0])
         expr = expr.children[0]
     if not params:
-        raise DiagramError('flow compilation requires a scalar function')
-    return tuple(params), scalar_type(expr.type), expr, tuple(names)
+        raise DiagramError('flow compilation requires a function with scalar parameters')
+    return tuple(params), result_types(result_template(expr.type)), expr, tuple(names)
 
 
 class Compiler:
@@ -81,7 +102,7 @@ class Compiler:
         for name in names:
             params, result, _, _ = self.parts[entry if name == '\0start' else name]
             self.new_block(params, result)
-        self.results = [self.parts[entry][1]]
+        self.results = list(self.parts[entry][1])
         self.names = [name for name in names if name != '\0start']
         self.definitions = definitions
         self.entry = entry
@@ -92,7 +113,7 @@ class Compiler:
 
     def new_block(self, params, result):
         index = len(self.blocks)
-        self.blocks.append({'params': list(params), 'results': [result],
+        self.blocks.append({'params': list(params), 'results': list(result),
                             'ops': [], 'end': None, 'types': list(params)})
         return index
 
@@ -273,6 +294,8 @@ class Compiler:
             return self.join_aggregate(outcomes, names, types, base_local)
         if expr.op == 'match' and aggregate_type(expr.type):
             return self.match(expr, block, env, tail=False, aggregate=True)
+        if expr.op == 'app' and aggregate_type(expr.type):
+            raise DiagramError('native flow non-tail aggregate calls are not supported')
         try:
             scalar_type(expr.type)
         except DiagramError as error:
@@ -548,8 +571,13 @@ class Compiler:
                 block, regs, env = self.arguments(args, block, env)
                 self.blocks[block]['end'] = ['jump', self.targets[function], regs]
                 return
-        block, value, _ = self.value(expr, block, env)
-        self.blocks[block]['end'] = ['return', [value]]
+        if aggregate_type(expr.type):
+            block, shape, _ = self.aggregate_value(expr, block, env)
+            values = shape_refs(shape, result_template(expr.type))
+        else:
+            block, value, _ = self.value(expr, block, env)
+            values = [value]
+        self.blocks[block]['end'] = ['return', values]
 
     def prefix(self, bindings, block, params):
         env = {f'\0arg{index}': index for index in range(len(params))}
@@ -639,5 +667,5 @@ def compile_unit(unit):
         entry = visible[expr.data]
         direct_entry = False
     else:
-        raise DiagramError('flow compilation expects a scalar function export')
+        raise DiagramError('flow compilation expects a function export')
     return Compiler(definitions, entry, unit.values, tuple(bindings), direct_entry).compile()

@@ -34,6 +34,25 @@ class AggregateFlow(unittest.TestCase):
                     self.assertEqual(json.loads(result.stdout)['values'], [expected])
         return flow
 
+    def compare_returns(self, source, samples):
+        unit = prepare(source)
+        flow = compile_unit(unit)
+        for arguments, source_value, ports in samples:
+            applied = with_arguments(unit, list(arguments))
+            self.assertEqual(encode(evaluate(applied)), source_value)
+            self.assertEqual(encode(evaluate(applied, engine='vm')), source_value)
+            self.assertEqual(flow.run(list(arguments)), ports)
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'aggregate-return')
+                for arguments, _, ports in samples:
+                    native_args = [str(arg).lower() if isinstance(arg, bool) else str(arg)
+                                   for arg in arguments]
+                    result = subprocess.run([binary, *native_args], capture_output=True,
+                                            text=True, check=True)
+                    self.assertEqual(json.loads(result.stdout)['values'], list(ports))
+        return flow
+
     def test_pair_record_nested_open_and_shadowed_bindings(self):
         samples = [(3, 4), (-7, 2), (0, 0)]
         for source in (
@@ -200,9 +219,88 @@ class AggregateFlow(unittest.TestCase):
                 self.assertEqual(failure.returncode, 3)
                 self.assertIn('division by zero', failure.stderr)
 
-    def test_aggregate_result_still_needs_runtime_representation(self):
+    def test_exported_pair_and_record_results_are_scalar_ports(self):
+        flow = self.compare_returns('fun n -> (n+1,n+2)', [
+            ((-3,), [-2, -1], (-2, -1)),
+            ((3,), [4, 5], (4, 5)),
+        ])
+        self.assertEqual(flow.results, ('Int', 'Int'))
+        self.compare_returns('fun n -> {right=n+2,left=n+1}', [
+            ((-3,), {'right': -1, 'left': -2}, (-2, -1)),
+            ((3,), {'right': 5, 'left': 4}, (4, 5)),
+        ])
+        self.compare_returns('fun n -> ("a\\u0000b",n+0)', [
+            ((0,), ['a\0b', 0], ('a\0b', 0)),
+        ])
+        self.compare_returns('let make n = (n,n+1) in make', [
+            ((-3,), [-3, -2], (-3, -2)),
+            ((3,), [3, 4], (3, 4)),
+        ])
+        self.compare_returns('let base={x=4,y="tag"} in '
+                             'fun n -> {y=base.y,x=n+base.x}', [
+            ((-3,), {'y': 'tag', 'x': 1}, (1, 'tag')),
+            ((3,), {'y': 'tag', 'x': 7}, (7, 'tag')),
+        ])
+
+    def test_nested_aggregate_results_across_if_and_match(self):
+        self.compare_returns('fun n -> if n<0 then '
+                             '{pair=(n,n+1),tag="neg"} else '
+                             '{tag="pos",pair=(n+2,n+3)}', [
+            ((-3,), {'pair': [-3, -2], 'tag': 'neg'}, (-3, -2, 'neg')),
+            ((3,), {'tag': 'pos', 'pair': [5, 6]}, (5, 6, 'pos')),
+        ])
+        self.compare_returns('fun n -> match n with '
+                             '0 -> {right=n+2,left=n+1} '
+                             '| _ -> {left=n+3,right=n+4} end', [
+            ((0,), {'right': 2, 'left': 1}, (1, 2)),
+            ((3,), {'left': 6, 'right': 7}, (6, 7)),
+        ])
+
+    def test_tail_recursive_aggregate_return(self):
+        source = ('let rec loop n = if n<=0 then (n,"done") '
+                  'else loop(n-1) in loop')
+        flow = self.compare_returns(source, [
+            ((0,), [0, 'done'], (0, 'done')),
+            ((50,), [0, 'done'], (0, 'done')),
+        ])
+        self.assertEqual(flow.run([5000]), (0, 'done'))
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'tail-aggregate')
+                result = subprocess.run([binary, '5000'], capture_output=True,
+                                        text=True, check=True)
+                self.assertEqual(json.loads(result.stdout)['values'], [0, 'done'])
+
+    def test_aggregate_return_runs_only_selected_arm(self):
+        source = 'fun n -> if n<0 then (1,2) else (1/0,3)'
+        unit = prepare(source)
+        flow = compile_unit(unit)
+        for engine in ('interpreter', 'vm'):
+            self.assertEqual(encode(evaluate(with_arguments(unit, [-1]), engine=engine)),
+                             [1, 2])
+            with self.assertRaisesRegex(DiagramError, 'division by zero'):
+                evaluate(with_arguments(unit, [1]), engine=engine)
+        self.assertEqual(flow.run([-1]), (1, 2))
+        with self.assertRaisesRegex(DiagramError, 'division by zero'):
+            flow.run([1])
+        if shutil.which('cc'):
+            with tempfile.TemporaryDirectory() as directory:
+                binary = build_executable(flow, Path(directory) / 'chosen')
+                ok = subprocess.run([binary, '-1'], capture_output=True,
+                                    text=True, check=True)
+                self.assertEqual(json.loads(ok.stdout)['values'], [1, 2])
+                failure = subprocess.run([binary, '1'], capture_output=True, text=True)
+                self.assertEqual(failure.returncode, 3)
+                self.assertIn('division by zero', failure.stderr)
+
+    def test_unsupported_dynamic_aggregate_boundaries_remain_explicit(self):
         with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
-            compile_unit(prepare('fun n -> let pair=(n,n+1) in pair'))
+            compile_unit(prepare('fun n -> [n,n+1]'))
+        with self.assertRaisesRegex(DiagramError, 'monomorphic scalar'):
+            compile_unit(prepare('fun pair -> fst(pair)'))
+        with self.assertRaisesRegex(DiagramError, 'non-tail aggregate calls'):
+            compile_unit(prepare('let make n=(n,n+1) in '
+                                 'fun n -> let p=make(n) in fst(p)'))
 
 
 if __name__ == '__main__':
