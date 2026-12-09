@@ -27,6 +27,26 @@ _deep_users = 0
 _deep_saved_limit = None
 
 
+def _start_deep_worker(target, previous):
+    size = DEEP_STACK_BYTES
+    while size >= 8 * 1024 * 1024:
+        try:
+            threading.stack_size(size)
+        except ValueError:
+            size //= 2
+            continue
+        worker = threading.Thread(target=target, name='diagram-deep', daemon=True)
+        try:
+            worker.start()
+            return worker
+        except RuntimeError:
+            size //= 2
+    threading.stack_size(previous)
+    worker = threading.Thread(target=target, name='diagram-deep', daemon=True)
+    worker.start()
+    return worker
+
+
 def deep(fn):
     """Run a tree-walking compiler pass on a large-stack worker thread.
 
@@ -56,9 +76,12 @@ def deep(fn):
             _deep_users += 1
             previous = threading.stack_size()
             try:
-                threading.stack_size(DEEP_STACK_BYTES)
-                worker = threading.Thread(target=target, name='diagram-deep', daemon=True)
-                worker.start()
+                worker = _start_deep_worker(target, previous)
+            except BaseException:
+                _deep_users -= 1
+                if _deep_users == 0:
+                    sys.setrecursionlimit(_deep_saved_limit)
+                raise
             finally:
                 threading.stack_size(previous)
         try:
