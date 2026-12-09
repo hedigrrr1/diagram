@@ -15,6 +15,7 @@
 - Replace the README dashboard with a GitHub-dark contribution graph visualiser ([progress.svg](docs/progress.svg)), an interactive standalone [HTML dashboard](docs/progress.html), and a generated [contributor tracker](docs/TRACKER.md) whose evidence paths and outputs are checked by `scripts/render_progress.py --check`.
 - Extend native flow compilation to support `Eq`, `Ord` and `compare` on `Text`, `Bool`, `Unit`, pairs, closed records, `Int64`, `Word64`, and non-recursive derived ADTs, plus fixed-width `Int64`/`Word64` operations and CLI boundaries; fix native `INT64_MIN % -1` to return `0`.
 - Make the opt-in native lexer (`DIAGRAM_LEXER=native`) run in a single helper process with linear scaling using slab-allocated `Text` ropes, a cached UTF-8 cursor, `codepoint_at` dispatch, and `DIAGRAM_STDIN_ARG` streaming for large inputs.
+- Test the functional VM against the reference interpreter on random programs: values, errors, exact fuel step counts and the point where fuel runs out must match.
 - Add compile-time variable slot resolution and fast comparison opcodes to the functional stack VM, and add go-to-definition and rename to the stdio language server.
 
 ## 3.10.0-alpha43
