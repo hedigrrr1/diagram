@@ -59,8 +59,8 @@
         {
           "item": "Functional stack VM",
           "status": "done",
-          "evidence": "tests/test_fundamentals.py",
-          "next": "About 2x faster than the interpreter (fib 25: 0.9 s vs 2.0 s). Resolving variables to slots is the next speedup."
+          "evidence": "tests/test_functional_vm.py",
+          "next": ""
         },
         {
           "item": "Standalone native Int/Bool/Unit/Text executables",

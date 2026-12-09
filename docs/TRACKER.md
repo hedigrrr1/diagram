@@ -43,7 +43,7 @@ Interpreter, functional VM, native flow executables.
 | Item | Status | Evidence | Next step |
 |---|---|---|---|
 | Reference interpreter with explicit continuation stack | done | [`tests/test_fundamentals.py`](../tests/test_fundamentals.py) | — |
-| Functional stack VM | done | [`tests/test_fundamentals.py`](../tests/test_fundamentals.py) | About 2x faster than the interpreter (fib 25: 0.9 s vs 2.0 s). Resolving variables to slots is the next speedup. |
+| Functional stack VM | done | [`tests/test_functional_vm.py`](../tests/test_functional_vm.py) | — |
 | Standalone native Int/Bool/Unit/Text executables | done | [`tests/test_flow_native.py`](../tests/test_flow_native.py) | — |
 | Native fuel opt-in and stack-budget call depth | done | [`tests/test_fundamentals.py`](../tests/test_fundamentals.py) | — |
 | Native lists, closures and garbage collection | open | — | Multi-release effort; needs a runtime value representation first. |

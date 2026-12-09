@@ -12,7 +12,7 @@ from core import DiagramError
 from flow_functional import compile_unit
 from flow_native import build_executable
 from functional import Evaluator, Scope, encode, execute
-from functional_vm import Compiler, FunctionalVM
+from functional_vm import Compiler, FunctionalVM, OP_ADD, OP_CLOSURE, OP_SUB, OP_TICK, _BINARY_OPS
 from modules import evaluate, prepare, with_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,18 +219,19 @@ class VMCode(unittest.TestCase):
     def code(self, source, ticks):
         found = []
         def walk(code):
-            for instruction in code:
+            for instruction in code.ops:
                 found.append(instruction[0])
-                if instruction[0] == 'closure':
-                    walk(instruction[3])
-        walk(Compiler(ticks).finish(prepare(source).ir))
+                if instruction[0] == OP_CLOSURE:
+                    walk(instruction[1])
+        walk(Compiler(track_fuel=ticks).finish(prepare(source).ir))
         return found
 
     def test_unfueled_code_has_no_ticks_and_fuses_primitives(self):
         ops = self.code(FIB, ticks=False)
-        self.assertNotIn('tick', ops)
-        self.assertEqual(ops.count('primitive2'), 4)
-        self.assertIn('tick', self.code(FIB, ticks=True))
+        self.assertNotIn(OP_TICK, ops)
+        self.assertEqual(sum(op in _BINARY_OPS.values() for op in ops), 4)
+        self.assertEqual(sum(op in (OP_ADD, OP_SUB) for op in ops), 3)
+        self.assertIn(OP_TICK, self.code(FIB, ticks=True))
 
     def test_fuel_accounting_matches_the_interpreter(self):
         unit = with_arguments(prepare(FIB), [6])
