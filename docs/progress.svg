@@ -3,7 +3,7 @@
 <desc id="desc">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</desc>
 <rect width="880" height="490" fill="#ffffff"/>
 <text x="40" y="52" font-family="Georgia,Times New Roman,serif" font-size="26" fill="#1a1a1a">Diagram — implementation status</text>
-<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 28 tracked items: 15 done, 6 partial, 7 open</text>
+<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 28 tracked items: 16 done, 5 partial, 7 open</text>
 <rect x="40" y="96" width="12" height="12" fill="#2e6b4a" stroke="#555555" stroke-width="1"/>
 <text x="58" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">done</text>
 <rect x="124" y="96" width="12" height="12" fill="#c8962e" stroke="#555555" stroke-width="1"/>
@@ -52,13 +52,13 @@
 <line x1="40" y1="288" x2="840" y2="288" stroke="#d0d0d0" stroke-width="1"/>
 <text x="40" y="308" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Tooling</text>
 <text x="40" y="324" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Everyday developer experience</text>
-<text x="380" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
-<text x="456" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="380" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">4</text>
+<text x="456" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
 <text x="522" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
 <rect x="560" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Formatter: done</title></rect>
 <rect x="590" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>REPL and branching debugger: done</title></rect>
 <rect x="620" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Local dependencies and lock file: done</title></rect>
-<rect x="650" y="298" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Language server and editor support: partial</title></rect>
+<rect x="650" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Language server and editor support: done</title></rect>
 <rect x="680" y="298" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Package registry: open</title></rect>
 <line x1="40" y1="334" x2="840" y2="334" stroke="#d0d0d0" stroke-width="1"/>
 <text x="40" y="354" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Semantics and verification</text>

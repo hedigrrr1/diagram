@@ -144,10 +144,9 @@
         },
         {
           "item": "Language server and editor support",
-          "status": "partial",
-          "help": true,
-          "evidence": "language_server.py",
-          "next": "Diagnostics, completion and hover exist; go-to-definition and rename do not."
+          "status": "done",
+          "evidence": "tests/test_language_server.py",
+          "next": ""
         },
         {
           "item": "Package registry",

@@ -4,14 +4,14 @@
 
 Release 3.10.0-alpha43, updated 2026-12-09. Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.
 
-**28 tracked items: 15 done, 6 partial, 7 open.**
+**28 tracked items: 16 done, 5 partial, 7 open.**
 
 | Area | Done | Partial | Open |
 |---|---:|---:|---:|
 | [Core language](#core-language) | 6 | 0 | 0 |
 | [Execution engines](#execution-engines) | 4 | 0 | 2 |
 | [Self-hosting compiler](#self-hosting-compiler) | 1 | 1 | 2 |
-| [Tooling](#tooling) | 3 | 1 | 1 |
+| [Tooling](#tooling) | 4 | 0 | 1 |
 | [Semantics and verification](#semantics-and-verification) | 1 | 1 | 1 |
 | [Systems (experimental)](#systems-experimental) | 0 | 3 | 1 |
 
@@ -21,7 +21,6 @@ Self-contained items with a clear test to write first.
 
 - **Native Eq/Ord beyond Int, and Int64/Word64** (Execution engines): Text ordering (UTF-8 byte order), Bool, Unit, pairs, records and derived data in flow IR, plus Int64/Word64 registers; must match functional.compare_values.
 - **Native lexer** (Self-hosting compiler): Opt-in (DIAGRAM_LEXER=native). Quadratic because char_at/codepoint_at rescan UTF-8 from the start, output is built by repeated ++, and native Text memory is never freed. Needs a Text cursor and a non-copying output path in the native runtime.
-- **Language server and editor support** (Tooling): Diagnostics, completion and hover exist; go-to-definition and rename do not.
 
 ## Core language
 
@@ -69,7 +68,7 @@ Everyday developer experience.
 | Formatter | done | [`tests/test_ecosystem.py`](../tests/test_ecosystem.py) | — |
 | REPL and branching debugger | done | [`tests/test_ecosystem.py`](../tests/test_ecosystem.py) | — |
 | Local dependencies and lock file | done | [`tests/test_ecosystem.py`](../tests/test_ecosystem.py) | — |
-| Language server and editor support | partial | [`language_server.py`](../language_server.py) | Diagnostics, completion and hover exist; go-to-definition and rename do not. |
+| Language server and editor support | done | [`tests/test_language_server.py`](../tests/test_language_server.py) | — |
 | Package registry | open | — | — |
 
 ## Semantics and verification
