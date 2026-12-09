@@ -8,81 +8,202 @@
       "name": "Core language",
       "scope": "Functional .df source: syntax, types, evaluation",
       "items": [
-        {"item": "Syntax, ADTs, records, pattern matching", "status": "done",
-         "evidence": "tests/test_v3.py", "next": ""},
-        {"item": "Unbounded evaluation (fuel opt-in, deep non-tail recursion)", "status": "done",
-         "evidence": "tests/test_fundamentals.py", "next": ""},
-        {"item": "Large modules (10,000 top-level definitions)", "status": "done",
-         "evidence": "tests/test_fundamentals.py", "next": "Type checking is still recursive; it runs on a large-stack thread."},
-        {"item": "Structural == and < beyond Int", "status": "open", "help": true,
-         "evidence": "", "next": "Equality and ordering on Text, lists, records and data types; reject functions; identical on interpreter, VM and native."},
-        {"item": "Compile-time exhaustiveness and redundant-arm checks", "status": "partial", "help": true,
-         "evidence": "pattern_coverage.py", "next": "Report during ordinary type checking, not only fun-check --patterns; give runtime match errors a source location."},
-        {"item": "One meaning for Int", "status": "open", "decision": true,
-         "evidence": "", "next": "Choose checked 64-bit everywhere or arbitrary precision everywhere; today it depends on the backend."}
+        {
+          "item": "Syntax, ADTs, records, pattern matching",
+          "status": "done",
+          "evidence": "tests/test_v3.py",
+          "next": ""
+        },
+        {
+          "item": "Unbounded evaluation (fuel opt-in, deep non-tail recursion)",
+          "status": "done",
+          "evidence": "tests/test_fundamentals.py",
+          "next": ""
+        },
+        {
+          "item": "Large modules (10,000 top-level definitions)",
+          "status": "done",
+          "evidence": "tests/test_fundamentals.py",
+          "next": "Type checking is still recursive; it runs on a large-stack thread."
+        },
+        {
+          "item": "Structural == and < beyond Int",
+          "status": "open",
+          "help": true,
+          "evidence": "",
+          "next": "Equality and ordering on Text, lists, records and data types; reject functions; identical on interpreter, VM and native."
+        },
+        {
+          "item": "Compile-time exhaustiveness and redundant-arm checks",
+          "status": "done",
+          "evidence": "tests/test_fundamentals.py",
+          "next": "fun and fun-check warn with file:line:col; runtime match failures name the match."
+        },
+        {
+          "item": "One meaning for Int",
+          "status": "open",
+          "decision": true,
+          "evidence": "",
+          "next": "Choose checked 64-bit everywhere or arbitrary precision everywhere; today it depends on the backend."
+        }
       ]
     },
     {
       "name": "Execution engines",
       "scope": "Interpreter, functional VM, native flow executables",
       "items": [
-        {"item": "Reference interpreter with explicit continuation stack", "status": "done",
-         "evidence": "tests/test_fundamentals.py", "next": ""},
-        {"item": "Functional stack VM", "status": "partial", "help": true,
-         "evidence": "tests/test_functional_vm.py", "next": "Slower than the interpreter (fib 25: 3.1 s vs 1.9 s). Resolve variables to slots at compile time."},
-        {"item": "Standalone native Int/Bool/Unit/Text executables", "status": "done",
-         "evidence": "tests/test_flow_native.py", "next": ""},
-        {"item": "Native fuel opt-in and stack-budget call depth", "status": "done",
-         "evidence": "tests/test_fundamentals.py", "next": ""},
-        {"item": "Native lists, closures and garbage collection", "status": "open",
-         "evidence": "", "next": "Multi-release effort; needs a runtime value representation first."}
+        {
+          "item": "Reference interpreter with explicit continuation stack",
+          "status": "done",
+          "evidence": "tests/test_fundamentals.py",
+          "next": ""
+        },
+        {
+          "item": "Functional stack VM",
+          "status": "done",
+          "evidence": "tests/test_fundamentals.py",
+          "next": "About 2x faster than the interpreter (fib 25: 0.9 s vs 2.0 s). Resolving variables to slots is the next speedup."
+        },
+        {
+          "item": "Standalone native Int/Bool/Unit/Text executables",
+          "status": "done",
+          "evidence": "tests/test_flow_native.py",
+          "next": ""
+        },
+        {
+          "item": "Native fuel opt-in and stack-budget call depth",
+          "status": "done",
+          "evidence": "tests/test_fundamentals.py",
+          "next": ""
+        },
+        {
+          "item": "Native lists, closures and garbage collection",
+          "status": "open",
+          "evidence": "",
+          "next": "Multi-release effort; needs a runtime value representation first."
+        }
       ]
     },
     {
       "name": "Self-hosting compiler",
       "scope": "Compiler stages written in Diagram",
       "items": [
-        {"item": "C emitters (case, scaffold, interface) as native helpers", "status": "done",
-         "evidence": "tests/test_flow_diagram_scaffold.py", "next": ""},
-        {"item": "Native lexer", "status": "partial", "help": true,
-         "evidence": "tests/test_flow_lexer.py", "next": "Opt-in (DIAGRAM_LEXER=native) because it runs one process per 256 characters. Make it linear and one process per file."},
-        {"item": "Parser and type checker in Diagram", "status": "open",
-         "evidence": "", "next": "Depends on structural equality and a faster VM."},
-        {"item": "Build driver without Python", "status": "open",
-         "evidence": "", "next": ""}
+        {
+          "item": "C emitters (case, scaffold, interface) as native helpers",
+          "status": "done",
+          "evidence": "tests/test_flow_diagram_scaffold.py",
+          "next": ""
+        },
+        {
+          "item": "Native lexer",
+          "status": "partial",
+          "help": true,
+          "evidence": "tests/test_flow_lexer.py",
+          "next": "Opt-in (DIAGRAM_LEXER=native). Quadratic because char_at/codepoint_at rescan UTF-8 from the start, output is built by repeated ++, and native Text memory is never freed. Needs a Text cursor and a non-copying output path in the native runtime."
+        },
+        {
+          "item": "Parser and type checker in Diagram",
+          "status": "open",
+          "evidence": "",
+          "next": "Depends on structural equality and a faster VM."
+        },
+        {
+          "item": "Build driver without Python",
+          "status": "open",
+          "evidence": "",
+          "next": ""
+        }
       ]
     },
     {
       "name": "Tooling",
       "scope": "Everyday developer experience",
       "items": [
-        {"item": "Formatter", "status": "done", "evidence": "tests/test_ecosystem.py", "next": ""},
-        {"item": "REPL and branching debugger", "status": "done", "evidence": "tests/test_ecosystem.py", "next": ""},
-        {"item": "Local dependencies and lock file", "status": "done", "evidence": "tests/test_ecosystem.py", "next": ""},
-        {"item": "Language server and editor support", "status": "partial", "help": true,
-         "evidence": "language_server.py", "next": "Diagnostics, completion and hover exist; go-to-definition and rename do not."},
-        {"item": "Package registry", "status": "open", "evidence": "", "next": ""}
+        {
+          "item": "Formatter",
+          "status": "done",
+          "evidence": "tests/test_ecosystem.py",
+          "next": ""
+        },
+        {
+          "item": "REPL and branching debugger",
+          "status": "done",
+          "evidence": "tests/test_ecosystem.py",
+          "next": ""
+        },
+        {
+          "item": "Local dependencies and lock file",
+          "status": "done",
+          "evidence": "tests/test_ecosystem.py",
+          "next": ""
+        },
+        {
+          "item": "Language server and editor support",
+          "status": "partial",
+          "help": true,
+          "evidence": "language_server.py",
+          "next": "Diagnostics, completion and hover exist; go-to-definition and rename do not."
+        },
+        {
+          "item": "Package registry",
+          "status": "open",
+          "evidence": "",
+          "next": ""
+        }
       ]
     },
     {
       "name": "Semantics and verification",
       "scope": "Specifications and checked evidence",
       "items": [
-        {"item": "Finite core specification", "status": "done", "evidence": "docs/CORE_SPEC_1_0.md", "next": ""},
-        {"item": "Lean proofs of selected finite models", "status": "partial",
-         "evidence": "proofs/Core.lean", "next": "Requires a Lean toolchain to check."},
-        {"item": "Refinement from model to implementation", "status": "open", "evidence": "", "next": ""}
+        {
+          "item": "Finite core specification",
+          "status": "done",
+          "evidence": "docs/CORE_SPEC_1_0.md",
+          "next": ""
+        },
+        {
+          "item": "Lean proofs of selected finite models",
+          "status": "partial",
+          "evidence": "proofs/Core.lean",
+          "next": "Requires a Lean toolchain to check."
+        },
+        {
+          "item": "Refinement from model to implementation",
+          "status": "open",
+          "evidence": "",
+          "next": ""
+        }
       ]
     },
     {
       "name": "Systems (experimental)",
       "scope": "Kernel, VM and distribution research",
       "items": [
-        {"item": "RV64 guests under QEMU", "status": "partial",
-         "evidence": "tests/test_rv64_toolchain.py", "next": "Requires QEMU and an RV64 toolchain."},
-        {"item": "Capability system VM", "status": "partial", "evidence": "tests/test_system_vm.py", "next": ""},
-        {"item": "Distributed plans over loopback RPC", "status": "partial", "evidence": "tests/test_distributed.py", "next": ""},
-        {"item": "Physical hardware run", "status": "open", "evidence": "", "next": ""}
+        {
+          "item": "RV64 guests under QEMU",
+          "status": "partial",
+          "evidence": "tests/test_rv64_toolchain.py",
+          "next": "Requires QEMU and an RV64 toolchain."
+        },
+        {
+          "item": "Capability system VM",
+          "status": "partial",
+          "evidence": "tests/test_system_vm.py",
+          "next": ""
+        },
+        {
+          "item": "Distributed plans over loopback RPC",
+          "status": "partial",
+          "evidence": "tests/test_distributed.py",
+          "next": ""
+        },
+        {
+          "item": "Physical hardware run",
+          "status": "open",
+          "evidence": "",
+          "next": ""
+        }
       ]
     }
   ]

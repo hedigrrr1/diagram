@@ -8,6 +8,8 @@
 - Parse `let ... in` chains iteratively and run compiler passes on a large-stack thread, so modules with 10,000 definitions check and run; excessive nesting is a diagnostic, not a traceback.
 - Avoid rescanning the environment when generalizing ground `let` types (10,000-definition module: 438 s to 2.4 s).
 - Make the native lexer opt-in (`DIAGRAM_LEXER=native`); the Python lexer is several hundred times faster on ordinary modules.
+- Warn about missing and unreachable match cases in `fun` and `fun-check`, with file, line and column; runtime `non-exhaustive match` errors now name the match.
+- Speed up the functional VM: no fuel ticks are compiled when fuel is off, internal operator names resolve from the module root, and saturated primitive operators are applied without partial applications (fib 25: 3.1 s to 0.9 s, now about 2x faster than the interpreter).
 - Replace the README dashboard with a plain status summary and a generated [contributor tracker](docs/TRACKER.md) whose evidence paths are checked.
 
 ## 3.10.0-alpha43

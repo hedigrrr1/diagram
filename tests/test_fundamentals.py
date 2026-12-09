@@ -12,7 +12,7 @@ from core import DiagramError
 from flow_functional import compile_unit
 from flow_native import build_executable
 from functional import Evaluator, Scope, encode, execute
-from functional_vm import FunctionalVM
+from functional_vm import Compiler, FunctionalVM
 from modules import evaluate, prepare, with_arguments
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -172,6 +172,76 @@ class LargeModules(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn('nested too deeply', result.stderr)
             self.assertNotIn('Traceback', result.stderr)
+
+
+PARTIAL = """type Shape = Circle(Int) | Square(Int) | Triangle(Int);
+let area s =
+  match s with
+  | Circle(r) -> 3 * r * r
+  | Square(w) -> w * w
+  | Circle(_) -> 0
+  end in
+fun n -> area(Triangle(n))
+"""
+
+
+class PatternCoverage(unittest.TestCase):
+    def test_cli_warns_about_missing_and_unreachable_cases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'shapes.df'
+            source.write_text(PARTIAL)
+            result = subprocess.run([sys.executable, str(ROOT / 'catlang.py'), 'fun-check', str(source)],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('warning: match is missing a case for Triangle(_)\n  --> shapes.df:3:3', result.stderr)
+            self.assertIn('warning: case 3 is covered by earlier cases\n  --> shapes.df:6:5', result.stderr)
+
+    def test_runtime_match_failure_is_located(self):
+        for engine in ENGINES:
+            with self.subTest(engine=engine), self.assertRaisesRegex(
+                    DiagramError, r'<expression>: at offset 71: non-exhaustive match'):
+                run(PARTIAL, 2, engine=engine)
+
+    def test_cli_shows_runtime_failure_in_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'shapes.df'
+            source.write_text(PARTIAL)
+            for engine in ENGINES:
+                result = subprocess.run([sys.executable, str(ROOT / 'catlang.py'), 'fun', str(source),
+                                         '--engine', engine, '--args', '[2]'],
+                                        capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('error: non-exhaustive match', result.stderr)
+                self.assertIn('shapes.df:3:3\n  3 |   match s with', result.stderr)
+
+
+class VMCode(unittest.TestCase):
+    def code(self, source, ticks):
+        found = []
+        def walk(code):
+            for instruction in code:
+                found.append(instruction[0])
+                if instruction[0] == 'closure':
+                    walk(instruction[3])
+        walk(Compiler(ticks).finish(prepare(source).ir))
+        return found
+
+    def test_unfueled_code_has_no_ticks_and_fuses_primitives(self):
+        ops = self.code(FIB, ticks=False)
+        self.assertNotIn('tick', ops)
+        self.assertEqual(ops.count('primitive2'), 4)
+        self.assertIn('tick', self.code(FIB, ticks=True))
+
+    def test_fuel_accounting_matches_the_interpreter(self):
+        unit = with_arguments(prepare(FIB), [6])
+        for fuel in range(1, 400, 7):
+            outcomes = []
+            for engine in ENGINES:
+                try:
+                    outcomes.append(encode(evaluate(unit, fuel, engine=engine)))
+                except DiagramError as error:
+                    outcomes.append(str(error))
+            self.assertEqual(outcomes[0], outcomes[1], fuel)
 
 
 if __name__ == '__main__':

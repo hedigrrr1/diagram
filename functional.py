@@ -478,6 +478,7 @@ class Parser:
         self.public_types = set()
         self.offsets = []
         self.match_sites = {}
+        self.match_nodes = []
         self.ts=[]
         from flow_lexer import scan
         spans = scan(s)
@@ -630,6 +631,7 @@ class Parser:
         result = self.mark(raw, start)
         if id(raw) in self.match_sites:
             self.match_sites[id(result)] = self.match_sites.pop(id(raw))
+            self.match_nodes.append(result)
         for start, build in reversed(pending):
             result = self.mark(build(result), start)
         return result
@@ -1057,7 +1059,7 @@ class Scope:
     flattened every FLATTEN levels to keep lookups short in long let chains.
     A frame with one binding stores it inline instead of in a dict.
     """
-    __slots__ = ('key', 'value', 'names', 'parent', 'depth')
+    __slots__ = ('key', 'value', 'names', 'parent', 'depth', 'root')
     FLATTEN = 24
     _MISSING = object()
     _RAISE = object()
@@ -1066,7 +1068,12 @@ class Scope:
         self.key = self.value = None
         self.names = names
         self.parent = parent
-        self.depth = 0 if parent is None else parent.depth + 1
+        if parent is None:
+            self.depth = 0
+            self.root = names
+        else:
+            self.depth = parent.depth + 1
+            self.root = parent.root
 
     @classmethod
     def of(cls, env):
@@ -1155,6 +1162,12 @@ class Scope:
 
     def items(self):
         return self.flat().items()
+
+
+def match_failure(node):
+    """Runtime message for a match with no applicable arm, located when known."""
+    where = getattr(node, 'where', None)
+    return f'{where}: non-exhaustive match' if where else 'non-exhaustive match'
 
 
 def extend(env, names):
@@ -1315,7 +1328,7 @@ class Evaluator:
                                 e = body
                                 break
                         else:
-                            raise DiagramError('non-exhaustive match')
+                            raise DiagramError(match_failure(node))
                         break
                     if kind == _PAIR_L:
                         push((_PAIR_R, value))

@@ -81,10 +81,26 @@ def load_flow_program(source, name=None, *, artifact=True):
     return Program.loads(DiskPath(source).read_bytes())
 
 
+def pattern_warnings(loader, unit):
+    """Match coverage issues in the project's own modules, not the standard library."""
+    units = {id(dep): dep for dep in (*loader.units.values(), unit)}
+    issues = (issue for dep in units.values() for issue in dep.pattern_issues
+              if not issue['module'].startswith('@std/'))
+    return sorted(issues, key=lambda issue: (issue['module'], issue['line'], issue['column']))
+
+
 def source_error(args, error):
     """Show a source caret for errors located in the command's own .df file."""
     path=DiskPath(getattr(args,'source',''))
     message=str(error)
+    module=message.split(': at offset ',1)[0] if ': at offset ' in message else None
+    # Compile errors name the file; runtime errors name the module path.
+    if module and module!=path.name and path.suffix=='.df':
+        try:
+            if path.resolve().as_posix().endswith('/'+module.lstrip('/')):
+                message=path.name+message[len(module):]
+        except OSError:
+            pass
     prefix=f'{path.name}: at offset '
     if path.suffix!='.df' or not message.startswith(prefix):
         return f'error: {message}'
@@ -484,8 +500,14 @@ def _main(argv=None):
                 if name in ds or name not in declarations: raise DiagramError(f'invalid or duplicate import {name}')
                 ds[name]=Plan.import_diagram(declarations[name])
             check_patterns = args.command == 'fun-check' and args.patterns
-            loader = ModuleLoader.for_file(args.source, check_patterns=check_patterns)
+            warn_patterns = args.command in ('fun', 'fun-check') and not check_patterns
+            loader = ModuleLoader.for_file(args.source, check_patterns=check_patterns or warn_patterns)
             u = loader.functional(args.source, ds)
+            if warn_patterns:
+                # Coverage is checked with the types; issues are warnings, as in ML.
+                for issue in pattern_warnings(loader, u):
+                    print(f"warning: {issue['message']}\n  --> {issue['module']}:{issue['line']}:{issue['column']}",
+                          file=sys.stderr)
             if args.command == 'fun-check' and (check_patterns or args.effects):
                 units = {id(dep): dep for dep in (*loader.units.values(), u)}
                 issues = sorted((issue for dep in units.values() for issue in dep.pattern_issues),

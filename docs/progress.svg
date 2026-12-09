@@ -3,7 +3,7 @@
 <desc id="desc">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</desc>
 <rect width="880" height="490" fill="#ffffff"/>
 <text x="40" y="52" font-family="Georgia,Times New Roman,serif" font-size="26" fill="#1a1a1a">Diagram — implementation status</text>
-<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 27 tracked items: 11 done, 8 partial, 8 open</text>
+<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 27 tracked items: 13 done, 6 partial, 8 open</text>
 <rect x="40" y="96" width="12" height="12" fill="#2e6b4a" stroke="#555555" stroke-width="1"/>
 <text x="58" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">done</text>
 <rect x="124" y="96" width="12" height="12" fill="#c8962e" stroke="#555555" stroke-width="1"/>
@@ -18,25 +18,25 @@
 <line x1="40" y1="146" x2="840" y2="146" stroke="#1a1a1a" stroke-width="1"/>
 <text x="40" y="170" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Core language</text>
 <text x="40" y="186" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Functional .df source: syntax, types, evaluation</text>
-<text x="380" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
-<text x="456" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="380" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">4</text>
+<text x="456" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
 <text x="522" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">2</text>
 <rect x="560" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Syntax, ADTs, records, pattern matching: done</title></rect>
 <rect x="590" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Unbounded evaluation (fuel opt-in, deep non-tail recursion): done</title></rect>
 <rect x="620" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Large modules (10,000 top-level definitions): done</title></rect>
-<rect x="650" y="160" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Compile-time exhaustiveness and redundant-arm checks: partial</title></rect>
+<rect x="650" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Compile-time exhaustiveness and redundant-arm checks: done</title></rect>
 <rect x="680" y="160" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Structural == and &lt; beyond Int: open</title></rect>
 <rect x="710" y="160" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>One meaning for Int: open</title></rect>
 <line x1="40" y1="196" x2="840" y2="196" stroke="#d0d0d0" stroke-width="1"/>
 <text x="40" y="216" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Execution engines</text>
 <text x="40" y="232" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Interpreter, functional VM, native flow executables</text>
-<text x="380" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
-<text x="456" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="380" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">4</text>
+<text x="456" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
 <text x="522" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
 <rect x="560" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Reference interpreter with explicit continuation stack: done</title></rect>
-<rect x="590" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Standalone native Int/Bool/Unit/Text executables: done</title></rect>
-<rect x="620" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Native fuel opt-in and stack-budget call depth: done</title></rect>
-<rect x="650" y="206" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Functional stack VM: partial</title></rect>
+<rect x="590" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Functional stack VM: done</title></rect>
+<rect x="620" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Standalone native Int/Bool/Unit/Text executables: done</title></rect>
+<rect x="650" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Native fuel opt-in and stack-budget call depth: done</title></rect>
 <rect x="680" y="206" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Native lists, closures and garbage collection: open</title></rect>
 <line x1="40" y1="242" x2="840" y2="242" stroke="#d0d0d0" stroke-width="1"/>
 <text x="40" y="262" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Self-hosting compiler</text>

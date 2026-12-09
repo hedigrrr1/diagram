@@ -151,6 +151,9 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
     """Type-check without evaluating imported expressions or bindings."""
     parser = Parser(source)
     ds, e = parser.parse()
+    for node in parser.match_nodes:
+        # Runtime match failures report the module and source offset.
+        node.where = f'{module_name}: at offset {node.offset}'
     identity = revision if revision is not None else object()
     public_names = {n: NominalName(identity, module_name, n) for n in parser.public_types}
     interfaces = {**(interfaces or {}), **{n: u.exports for n, u in (dependencies or {}).items()}}

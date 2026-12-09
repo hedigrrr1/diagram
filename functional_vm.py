@@ -6,7 +6,7 @@ Only the compiler constructs code. Scalar graph bytecode has a separate format.
 from dataclasses import dataclass
 from core import DiagramError
 from functional import (Builtin, Closure, Cons, EMPTY_LIST, Record, Scope, check_fuel,
-                        lookup_path, match)
+                        lookup_path, match, match_failure)
 from functional_ir import Expr, build as build_ir, to_source
 
 
@@ -15,11 +15,22 @@ class CompiledClosure(Closure):
     # Keep the source body so a value passed through the host API can also
     # be applied by the reference evaluator.
     code: tuple
+    ticked: bool = True
+
+
+PRIMITIVE = '#operator:'
 
 
 class Compiler:
-    def __init__(self):
+    """Compile typed IR to stack code.
+
+    With `ticks`, every expression entry charges one unit of fuel, matching the
+    reference interpreter step for step. Without fuel no tick is emitted.
+    """
+
+    def __init__(self, ticks=True):
         self.code = []
+        self.ticks = ticks
 
     def emit(self, op, *operands):
         self.code.append((op, *operands))
@@ -37,20 +48,44 @@ class Compiler:
 
     def expression(self, expr, tail=False):
         # Charge exactly once each time control enters a source expression.
-        self.emit('tick')
+        if self.ticks:
+            self.emit('tick')
         tag, children, data = expr.op, expr.children, expr.data
         if tag == 'lit':
             self.emit('push', data)
         elif tag == 'var':
-            self.emit('load', data)
+            if data.startswith('#'):
+                # Internal names are bound only in the module root.
+                self.emit('global', data)
+            elif '.' in data:
+                self.emit('load', data)
+            else:
+                self.emit('name', data)
         elif tag == 'lam':
             param, _annotation = data
             body = children[0]
-            self.emit('closure', param, to_source(body), Compiler().finish(body))
+            self.emit('closure', param, to_source(body), Compiler(self.ticks).finish(body), self.ticks)
         elif tag == 'app':
-            self.expression(children[0])
-            self.expression(children[1])
-            self.emit('tailcall' if tail else 'call')
+            fn, arg = children
+            inner = fn.children if fn.op == 'app' else ()
+            if inner and inner[0].op == 'var' and inner[0].data.startswith(PRIMITIVE):
+                # A saturated primitive operator: evaluate both operands, then
+                # apply directly. The ticks match the unfused application.
+                if self.ticks:
+                    self.emit('tick')
+                    self.emit('tick')
+                self.expression(inner[1])
+                self.expression(arg)
+                self.emit('primitive2', inner[0].data)
+            elif fn.op == 'var' and fn.data.startswith(PRIMITIVE):
+                if self.ticks:
+                    self.emit('tick')
+                self.expression(arg)
+                self.emit('primitive1', fn.data)
+            else:
+                self.expression(fn)
+                self.expression(arg)
+                self.emit('tailcall' if tail else 'call')
         elif tag == 'annotate':
             self.expression(children[0], tail)
         elif tag == 'pair':
@@ -122,7 +157,7 @@ class Compiler:
                     self.emit('leave')
                 exits.append(self.emit('jump', None))
                 self.patch(other)
-            self.emit('no_match')
+            self.emit('no_match', match_failure(expr.source))
             for end in exits:
                 self.patch(end)
         else:
@@ -163,39 +198,48 @@ class FunctionalVM:
     def __init__(self, fuel=None):
         self.fuel = check_fuel(fuel)
 
+    def compile(self, fn):
+        """Code for a closure, compiled for this VM's fuel mode."""
+        if isinstance(fn, CompiledClosure) and fn.ticked == (self.fuel is not None):
+            return fn.code
+        return Compiler(self.fuel is not None).finish(fn.body)
+
     def eval(self, expr, env):
-        frame = Frame(Compiler().finish(expr), Scope.of(env))
+        frame = Frame(Compiler(self.fuel is not None).finish(expr), Scope.of(env))
         callers = []
+        missing = Scope._MISSING
         while True:
             instruction = frame.code[frame.pc]
             frame.pc += 1
             op = instruction[0]
             stack = frame.stack
-            if op == 'tick':
-                if self.fuel is not None:
-                    self.fuel -= 1
-                    if self.fuel < 0:
-                        raise DiagramError('evaluation fuel exhausted')
+            # Ordered by dynamic frequency.
+            if op == 'name':
+                value = frame.env.lookup(instruction[1], missing)
+                if value is missing:
+                    value = lookup_path(instruction[1], frame.env)[0]  # reports the unbound name
+                stack.append(value)
+            elif op == 'primitive2':
+                right = stack.pop()
+                left = stack.pop()
+                fn = frame.env.root.get(instruction[1], missing)
+                if fn is missing:
+                    fn = lookup_path(instruction[1], frame.env)[0]
+                if isinstance(fn, Builtin) and fn.arity == 2 and not fn.args:
+                    stack.append(fn.fn(left, right))
+                else:
+                    stack.append(fn.call(left).call(right))
             elif op == 'push':
                 stack.append(instruction[1])
-            elif op == 'load':
-                value, labels = lookup_path(instruction[1], frame.env)
-                for label in labels:
-                    value = value.get(label)
-                stack.append(value)
-            elif op == 'closure':
-                _, param, body, code = instruction
-                stack.append(CompiledClosure(param, body, frame.env, code))
-            elif op in ('call', 'tailcall'):
+            elif op == 'call' or op == 'tailcall':
                 arg = stack.pop()
                 fn = stack.pop()
                 if isinstance(fn, Builtin):
                     stack.append(fn.call(arg))
                 elif isinstance(fn, Closure):
-                    code = fn.code if isinstance(fn, CompiledClosure) else Compiler().finish(fn.body)
                     if op == 'call':
                         callers.append(frame)
-                    frame = Frame(code, Scope.of(fn.env).bind(fn.arg, arg))
+                    frame = Frame(self.compile(fn), Scope.of(fn.env).bind(fn.arg, arg))
                 else:
                     raise DiagramError('not a function')
             elif op == 'return':
@@ -204,6 +248,34 @@ class FunctionalVM:
                     return value
                 frame = callers.pop()
                 frame.stack.append(value)
+            elif op == 'jump_false':
+                if not stack.pop():
+                    frame.pc = instruction[1]
+            elif op == 'jump':
+                frame.pc = instruction[1]
+            elif op == 'tick':
+                if self.fuel is not None:
+                    self.fuel -= 1
+                    if self.fuel < 0:
+                        raise DiagramError('evaluation fuel exhausted')
+            elif op == 'global':
+                value = frame.env.root.get(instruction[1], missing)
+                if value is missing:
+                    value = lookup_path(instruction[1], frame.env)[0]
+                stack.append(value)
+            elif op == 'primitive1':
+                fn = frame.env.root.get(instruction[1], missing)
+                if fn is missing:
+                    fn = lookup_path(instruction[1], frame.env)[0]
+                stack.append(fn.call(stack.pop()))
+            elif op == 'load':
+                value, labels = lookup_path(instruction[1], frame.env)
+                for label in labels:
+                    value = value.get(label)
+                stack.append(value)
+            elif op == 'closure':
+                _, param, body, code, ticked = instruction
+                stack.append(CompiledClosure(param, body, frame.env, code, ticked))
             elif op == 'pair':
                 right = stack.pop()
                 stack.append((stack.pop(), right))
@@ -246,6 +318,6 @@ class FunctionalVM:
             elif op == 'leave':
                 frame.env = frame.scopes.pop()
             elif op == 'no_match':
-                raise DiagramError('non-exhaustive match')
+                raise DiagramError(instruction[1])
             else:
                 raise AssertionError(op)

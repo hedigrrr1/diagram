@@ -180,8 +180,11 @@ reference interpreter and the compiled execution mode (`fun --engine vm`) keep
 non-tail calls on an explicit heap stack, so recursion depth is limited by
 memory rather than the Python stack. Standalone native executables are also
 unbounded unless the `DIAGRAM_FUEL` environment variable is set; their calls
-are limited by a 512 MiB stack budget and fail with `call depth exceeded`. Pattern matching is checked for types and arity but is
-checked for coverage with `fun-check --patterns`. An unhandled case raises a runtime language error.
+are limited by a 512 MiB stack budget and fail with `call depth exceeded`.
+Pattern matching is checked for types and arity, and
+`fun` and `fun-check` warn about missing and unreachable cases with their
+source location; `fun-check --patterns` reports them as JSON and fails when any
+exist. An unhandled case raises a runtime error that names the match.
 
 ```ml
 let id x = x in (id(7), id(true))
