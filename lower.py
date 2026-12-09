@@ -109,6 +109,16 @@ def lower_unit(unit, name='lowered', fuel=None):
     for name_op in ('lt_int', 'le_int', 'gt_int', 'ge_int', 'div_int', 'mod_int'):
         symbolic[name_op] = unsupported_op(name_op)
     symbolic.update({'#operator:'+key: value for key, value in symbolic.items()})
+
+    def integer_equality(left, right):
+        # The class operator ==: the graph primitive eq is defined on Int only.
+        kinds = {x.type if isinstance(x, Wire) else type(x).__name__ for x in (left, right)}
+        if not kinds <= {'Int', 'int'}:
+            raise DiagramError('graph lowering supports == only on Int')
+        return s.emit('eq', (left, right))[0]
+    symbolic['#operator:eq'] = Builtin(integer_equality, 2)
+    for name_op in ('lt', 'le', 'gt', 'ge'):
+        symbolic['#operator:' + name_op] = unsupported_op(name_op)
     ev = Evaluator(fuel)
     cache = {}
     def specialize(module):

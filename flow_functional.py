@@ -3,14 +3,35 @@ from __future__ import annotations
 
 from core import DiagramError
 from flow_ir import OPS, Program, SCALARS, VALUE_TYPES
-from functional import Morphism, RecordType, Ty
+from functional import Morphism, RecordType, Ty, pretty
 from flow_graph import inline_graph
 
 
 def scalar_type(typ):
     if isinstance(typ, Ty) and typ.name in SCALARS and not typ.args:
         return typ.name
+    if isinstance(typ, Ty) and typ.name in ('Int64', 'Word64'):
+        raise DiagramError(f'native flow compilation does not support {typ.name} yet')
     raise DiagramError('flow compilation requires monomorphic scalar types')
+
+
+CLASS_COMPARISONS = {'eq': '==', 'lt': '<', 'le': '<=', 'gt': '>', 'ge': '>='}
+
+
+def native_comparison(operation, operand):
+    """Pick the flow primitive for a class comparison at its checked type.
+
+    Native code supports Eq and Ord on Int, and Eq on Text. Any other instance
+    (structural comparison of data, lists, records, Text ordering, Int64 or
+    Word64) is rejected here rather than approximated.
+    """
+    if isinstance(operand, Ty) and not operand.args:
+        if operand.name == 'Int':
+            return operation + '_int'
+        if operand.name == 'Text' and operation == 'eq':
+            return 'eq_text'
+    raise DiagramError(f'native flow compilation supports {CLASS_COMPARISONS[operation]} on Int'
+                       f'{" and Text" if operation == "eq" else ""} only, not on {pretty(operand)}')
 
 
 def aggregate_type(typ):
@@ -581,6 +602,8 @@ class Compiler:
                     raise DiagramError('native flow projection requires a scalar field')
                 return block, selected[1], env
             primitive = name.removeprefix('#operator:')
+            if primitive in CLASS_COMPARISONS and name.startswith('#operator:'):
+                primitive = native_comparison(primitive, args[0].type)
             if primitive not in {'add', 'sub', 'mul', 'neg', 'not', 'eq_int',
                                  'lt_int', 'le_int', 'gt_int', 'ge_int',
                                  'div_int', 'mod_int', 'upper', 'reverse',

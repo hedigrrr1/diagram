@@ -11,6 +11,7 @@ from core import DiagramError, Permit, Path, File, Machine, optimize, LANGUAGE_V
 from modules import compile_file, ModuleLoader, split_imports
 from effects import Cell, Outcome, Fragment
 from permissions import Rights, Authority
+from scalar import decimal_int, exact_json
 
 
 def load_inputs(d, raw, vfs):
@@ -55,7 +56,7 @@ def encode(v):
 
 
 def show(value):
-    print(json.dumps(value, indent=2, default=encode, ensure_ascii=True))
+    print(exact_json(value, indent=2, default=encode, ensure_ascii=True))
 
 
 def load_flow_program(source, name=None, *, artifact=True):
@@ -529,7 +530,8 @@ def _main(argv=None):
                     obj = dict(pairs)
                     if len(obj) != len(pairs): raise DiagramError('duplicate field in JSON argument')
                     return obj
-                u = with_arguments(u, json.loads(args.args, object_pairs_hook=unique_fields))
+                u = with_arguments(u, json.loads(args.args, object_pairs_hook=unique_fields,
+                                                 parse_int=decimal_int))
             if args.command=='fun-check': print(pretty(u.type))
             else:
                 engine = args.engine if args.command == 'fun' else 'interpreter'

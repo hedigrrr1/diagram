@@ -93,11 +93,12 @@ class Constructor:
     tag: NominalName
     type: object
     arity: int
+    rank: int = 0  # declaration position; derived Ord compares it first
 
     def value(self):
         if self.arity == 0:
-            return Data(self.tag, ())
-        return Builtin(lambda *xs: Data(self.tag, xs), self.arity)
+            return Data(self.tag, (), self.rank)
+        return Builtin(lambda *xs: Data(self.tag, xs, self.rank), self.arity)
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ class PublicType:
     name: NominalName
     arity: int
     constructors: dict
+    classes: frozenset = frozenset()  # derived Eq/Ord instances
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,9 @@ class Ty:
 @dataclass(frozen=True)
 class Var:
     id: int
+    # Class constraints, stamped only on exported types so they survive
+    # module boundaries. Within one inference run Infer.classes is authoritative.
+    classes: frozenset = field(default=frozenset(), compare=False)
 
 @dataclass(frozen=True)
 class Scheme:
@@ -123,6 +128,18 @@ class Scheme:
     plan_info: object = None
 
 INT=Ty('Int'); BOOL=Ty('Bool'); TEXT=Ty('Text'); UNIT=Ty('Unit')
+INT64=Ty('Int64'); WORD64=Ty('Word64')
+# Compiler-known classes. Ord refines Eq: an order must agree with equality.
+CLASSES = {'Eq': frozenset({'Eq'}), 'Ord': frozenset({'Eq', 'Ord'})}
+# Base types with structural Eq and Ord instances.
+COMPARABLE = frozenset({'Int', 'Bool', 'Text', 'Unit', 'Int64', 'Word64'})
+NO_INSTANCE = {
+    **{name: 'resources have no structural equality or order'
+       for name in ('Path', 'Permit', 'File', 'Cell', 'Outcome', 'Rights', 'Authority')},
+    '->': 'functions cannot be compared',
+    'Hom': 'equality of morphisms is not decidable in general; compare by an explicit theory',
+    'Plan': 'equality of plans is not decidable in general; compare by an explicit theory',
+}
 def arrow(a,b): return Ty('->',(a,b))
 def pair(a,b): return Ty('Pair',(a,b))
 def list_type(item): return Ty('#list', (item,))
@@ -167,7 +184,48 @@ def lookup_path(name, env):
 
 
 class Infer:
-    def __init__(self): self.next=0; self.sub={}; self.matches=[]; self.plan_info={}; self.obligations=[]; self.node_types={}; self.envfree_cache={}
+    def __init__(self): self.next=0; self.sub={}; self.matches=[]; self.plan_info={}; self.obligations=[]; self.node_types={}; self.envfree_cache={}; self.classes={}; self.derived={}
+    def require(self, cls, t):
+        """Record or check that type t has an instance of class cls (Eq or Ord)."""
+        t = self.apply(t)
+        if isinstance(t, Var):
+            current = self.classes.get(t.id, frozenset())
+            if not CLASSES[cls] <= current:
+                self.classes[t.id] = current | CLASSES[cls]
+            return
+        if isinstance(t, RecordType):
+            for _, field_type in t.fields:
+                self.require(cls, field_type)
+            if t.tail is not None:
+                self.require(cls, t.tail)
+            return
+        if t.name in COMPARABLE and not t.args:
+            return
+        if t.name in ('Pair', '#list'):
+            for arg in t.args:
+                self.require(cls, arg)
+            return
+        derived = self.derived.get(t.name)
+        if derived is not None:
+            if cls not in derived:
+                raise DiagramError(f'no {cls} instance for {pretty(t)}: it derives Eq only; '
+                                   'add Ord to its deriving clause')
+            for arg in t.args:
+                self.require(cls, arg)
+            return
+        reason = NO_INSTANCE.get(t.name)
+        if reason is None:
+            raise DiagramError(f'no {cls} instance for {pretty(t)}; add "deriving {cls}" to its type declaration'
+                               if cls == 'Eq' else
+                               f'no {cls} instance for {pretty(t)}; add "deriving Eq, {cls}" to its type declaration')
+        raise DiagramError(f'no {cls} instance for {pretty(t)}: {reason}')
+    def stamp(self, t):
+        """Copy class constraints onto the variables of an exported type."""
+        t = self.apply(t)
+        if isinstance(t, Var):
+            classes = self.classes.get(t.id, frozenset())
+            return Var(t.id, classes) if classes else t
+        return map_children(t, self.stamp)
     def fresh(self):
         v=Var(self.next); self.next+=1; return v
     def apply(self,t):
@@ -180,7 +238,11 @@ class Infer:
         if a==b: return
         if isinstance(a,Var):
             if a.id in free(b): raise DiagramError('infinite type (occurs check)')
-            self.sub[a.id]=b; return
+            self.sub[a.id]=b
+            # Check Ord before Eq so a failure names the class actually used.
+            for cls in sorted(self.classes.get(a.id, ()), reverse=True):
+                self.require(cls, b)
+            return
         if isinstance(b,Var): self.unify(b,a); return
         if isinstance(a, RecordType) and isinstance(b, RecordType):
             self.unify_records(a, b)
@@ -236,6 +298,9 @@ class Infer:
 
     def instance(self,s):
         m={v:self.fresh() for v in s.vars}
+        for v, fresh in m.items():
+            if v in self.classes:
+                self.classes[fresh.id] = self.classes[v]
         def go(t):
             if isinstance(t,Var): return m[t.id] if t.id in m else self.apply(t)
             return map_children(t, go)
@@ -451,9 +516,11 @@ class Infer:
 
 def pretty(t):
     names={}
+    constraints={}
     def go(x):
         if isinstance(x,Var):
             if x.id not in names: names[x.id]="'"+chr(97+len(names)%26)+(str(len(names)//26) if len(names)>=26 else '')
+            if x.classes: constraints[x.id]=x.classes
             return names[x.id]
         if isinstance(x, RecordType):
             entries = [k + ': ' + go(v) for k, v in x.fields]
@@ -464,7 +531,12 @@ def pretty(t):
         if x.name=='#list': return '[' + go(x.args[0]) + ']'
         if x.name=='Pair': return '('+go(x.args[0])+', '+go(x.args[1])+')'
         return str(x.name)+('<'+', '.join(map(go,x.args))+'>' if x.args else '')
-    return go(t)
+    body = go(t)
+    if not constraints:
+        return body
+    # Ord implies Eq, so only the strongest class is shown for each variable.
+    shown = [('Ord' if 'Ord' in cs else 'Eq') + ' ' + names[v] for v, cs in constraints.items()]
+    return ', '.join(shown) + ' => ' + body
 
 
 TOKEN=re.compile(r'\s+|//[^\n]*|"(?:[^"\\\n]|\\.)*"|[0-9]+|[A-Za-z_][A-Za-z_0-9]*|::|->|==|!=|<=|>=|&&|\|\||\+\+|[(){}\[\]<>:.,;=|+*/%\-]')
@@ -476,6 +548,7 @@ class Located(tuple):
 class Parser:
     def __init__(self,s):
         self.public_types = set()
+        self.derives = {}
         self.offsets = []
         self.match_sites = {}
         self.match_nodes = []
@@ -607,6 +680,15 @@ class Parser:
         while True:
             c=self.name(); ts=self.seq(self.ty,')') if self.take('(') else (); cs.append((c,ts))
             if not self.take('|'): break
+        if self.take('deriving'):
+            classes = [self.name()]
+            while self.take(','):
+                classes.append(self.name())
+            if any(c not in CLASSES for c in classes) or len(set(classes)) != len(classes):
+                raise DiagramError(f'type {n} can derive only Eq and Ord, each at most once')
+            if 'Ord' in classes and 'Eq' not in classes:
+                raise DiagramError(f'type {n} derives Ord without Eq; an order must agree with equality')
+            self.derives[n] = frozenset(classes)
         self.expect(';'); return n,ps,tuple(cs)
     def parse(self):
         ds=[]
@@ -697,8 +779,8 @@ class Parser:
         precedence = {'||': 1, '&&': 2, '==': 3, '!=': 3, '<': 3, '<=': 3,
                       '>': 3, '>=': 3, '+': 4, '-': 4, '++': 4,
                       '*': 5, '/': 5, '%': 5}
-        operations = {'==': 'eq_int', '!=': 'eq_int', '<': 'lt_int', '<=': 'le_int',
-                      '>': 'gt_int', '>=': 'ge_int', '+': 'add', '-': 'sub',
+        operations = {'==': 'eq', '!=': 'eq', '<': 'lt', '<=': 'le',
+                      '>': 'gt', '>=': 'ge', '+': 'add', '-': 'sub',
                       '++': 'concat',
                       '*': 'mul', '/': 'div_int', '%': 'mod_int'}
         while self.peek() in precedence and precedence[self.peek()] >= minp:
@@ -798,6 +880,7 @@ EMPTY_LIST = ListValue()
 class Data:
     name: str | NominalName
     fields: tuple
+    rank: int = field(default=0, compare=False)
 @dataclass
 class Closure:
     arg: str
@@ -810,6 +893,106 @@ class Builtin:
     args: tuple=()
     def call(self,x):
         a=self.args+(x,); return self.fn(*a) if len(a)==self.arity else Builtin(self.fn,self.arity,a)
+
+
+def compare_values(left, right):
+    """Three-way structural comparison (-1, 0, 1) for values of an Eq/Ord type.
+
+    The type checker admits only comparable types, so functions and opaque
+    values never reach here. Lists, pairs, records and data compare
+    lexicographically; records by label; data by constructor position, then
+    fields. Iterative, so long lists do not use the host stack.
+    """
+    pending = [(left, right)]
+    while pending:
+        a, b = pending.pop()
+        if a is b:
+            continue
+        kind = type(a)
+        if kind is bool or kind is int or kind is str:
+            if a != b:
+                return -1 if a < b else 1
+        elif a is None:
+            continue
+        elif kind is tuple:
+            pending.append((a[1], b[1]))
+            pending.append((a[0], b[0]))
+        elif isinstance(a, ListValue):
+            if a is EMPTY_LIST or b is EMPTY_LIST:
+                if a is not b:
+                    return -1 if a is EMPTY_LIST else 1
+                continue
+            pending.append((a.tail, b.tail))
+            pending.append((a.head, b.head))
+        elif kind is Record:
+            left_fields, right_fields = dict(a.fields), dict(b.fields)
+            for label in sorted(left_fields, reverse=True):
+                pending.append((left_fields[label], right_fields[label]))
+        elif kind is Data:
+            if a.rank != b.rank:
+                return -1 if a.rank < b.rank else 1
+            for pair in reversed(tuple(zip(a.fields, b.fields))):
+                pending.append(pair)
+        else:
+            raise DiagramError('values of this type cannot be compared')
+    return 0
+
+
+def _check_range(value, low, high, name):
+    if not low <= value <= high:
+        raise DiagramError(f'{name} overflow: {value} is outside [{low}, {high}]')
+    return value
+
+
+INT64_MIN, INT64_MAX = -(1 << 63), (1 << 63) - 1
+WORD64_MODULUS = 1 << 64
+
+
+def _int64_ops():
+    """Int64: a checked subset of Int. Results outside the range are errors."""
+    def checked(fn):
+        return lambda *xs: _check_range(fn(*xs), INT64_MIN, INT64_MAX, 'Int64')
+    def quotient(fn):
+        def run(a, b):
+            if b == 0:
+                raise DiagramError('integer division by zero')
+            return _check_range(fn(a, b), INT64_MIN, INT64_MAX, 'Int64')
+        return run
+    return {
+        'from_int': (('Int',), 'Int64', checked(lambda a: a)),
+        'to_int': (('Int64',), 'Int', lambda a: a),
+        'add': (('Int64', 'Int64'), 'Int64', checked(operator.add)),
+        'sub': (('Int64', 'Int64'), 'Int64', checked(operator.sub)),
+        'mul': (('Int64', 'Int64'), 'Int64', checked(operator.mul)),
+        'neg': (('Int64',), 'Int64', checked(operator.neg)),
+        'div': (('Int64', 'Int64'), 'Int64', quotient(operator.floordiv)),
+        'mod': (('Int64', 'Int64'), 'Int64', quotient(operator.mod)),
+        'min': ((), 'Int64', INT64_MIN),
+        'max': ((), 'Int64', INT64_MAX),
+    }
+
+
+def _word64_ops():
+    """Word64: integers modulo 2^64, represented in [0, 2^64)."""
+    def modular(fn):
+        return lambda *xs: fn(*xs) % WORD64_MODULUS
+    def quotient(fn):
+        def run(a, b):
+            if b == 0:
+                raise DiagramError('integer division by zero')
+            return fn(a, b)
+        return run
+    return {
+        'from_int': (('Int',), 'Word64', modular(lambda a: a)),
+        'to_int': (('Word64',), 'Int', lambda a: a),
+        'add': (('Word64', 'Word64'), 'Word64', modular(operator.add)),
+        'sub': (('Word64', 'Word64'), 'Word64', modular(operator.sub)),
+        'mul': (('Word64', 'Word64'), 'Word64', modular(operator.mul)),
+        'neg': (('Word64',), 'Word64', modular(operator.neg)),
+        'div': (('Word64', 'Word64'), 'Word64', quotient(operator.floordiv)),
+        'mod': (('Word64', 'Word64'), 'Word64', quotient(operator.mod)),
+        'max': ((), 'Word64', WORD64_MODULUS - 1),
+    }
 
 
 def flat_shape(ts):
@@ -919,8 +1102,8 @@ class Plan:
         return Machine(self.graph, inputs, world)
 
 
-def setup(decls, diagrams, *, public_names=None, interfaces=None):
-    inf=Infer(); env={}; vals={}; ctors={}; arities={**{t:0 for t in TYPES},'Unit':0,'Pair':2,'Hom':2,'Plan':2,'#list':1,'->':2}
+def setup(decls, diagrams, *, public_names=None, interfaces=None, derives=None):
+    inf=Infer(); env={}; vals={}; ctors={}; arities={**{t:0 for t in TYPES},'Unit':0,'Int64':0,'Word64':0,'Pair':2,'Hom':2,'Plan':2,'#list':1,'->':2}
     def mono(name,t,v): env[name]=Scheme(frozenset(),t); vals[name]=v
     def poly(name,t,v): env[name]=Scheme(frozenset(free(t)),t); vals[name]=v
     def arrows(*ts):
@@ -961,6 +1144,40 @@ def setup(decls, diagrams, *, public_names=None, interfaces=None):
     mono('to_text',arrow(INT,TEXT),Builtin(decimal_text,1))
     for op in ('add','sub','mul','neg','not','eq_int','lt_int','le_int','gt_int','ge_int','div_int','mod_int','concat'):
         env['#operator:'+op], vals['#operator:'+op] = env[op], vals[op]
+    # == and the order operators are class-constrained: Eq a => a -> a -> Bool.
+    def constrained(cls):
+        v = inf.fresh()
+        inf.classes[v.id] = CLASSES[cls]
+        return v
+    # Int, Int64, Word64, Text and Bool compare directly; Python's order on
+    # int, str (code points) and bool is the Diagram order. Both operands have
+    # the same type, so checking one is enough.
+    def comparison(direct, three_way):
+        def run(a, b):
+            kind = type(a)
+            if kind is int or kind is str or kind is bool:
+                return direct(a, b)
+            return three_way(compare_values(a, b))
+        return run
+    comparisons = {'eq': ('Eq', comparison(operator.eq, lambda c: c == 0)),
+                   'lt': ('Ord', comparison(operator.lt, lambda c: c < 0)),
+                   'le': ('Ord', comparison(operator.le, lambda c: c <= 0)),
+                   'gt': ('Ord', comparison(operator.gt, lambda c: c > 0)),
+                   'ge': ('Ord', comparison(operator.ge, lambda c: c >= 0))}
+    for op, (cls, fn) in comparisons.items():
+        v = constrained(cls)
+        poly('#operator:' + op, arrows(v, v, BOOL), Builtin(fn, 2))
+    v = constrained('Ord')
+    poly('compare', arrows(v, v, INT), Builtin(compare_values, 2))
+    for record_name, table in (('int64', _int64_ops()), ('word64', _word64_ops())):
+        field_types, field_values = [], []
+        for label, (params, result, fn) in table.items():
+            t = Ty(result)
+            for param in reversed(params):
+                t = arrow(Ty(param), t)
+            field_types.append((label, t))
+            field_values.append((label, fn if not params else Builtin(fn, len(params))))
+        mono(record_name, record_type(field_types), Record(tuple(field_values)))
     tensor_scheme = env['tensor_plan']
     env['tensor_plan'] = Scheme(tensor_scheme.vars, tensor_scheme.type, 'tensor_plan')
     for n,m in diagrams.items():
@@ -976,6 +1193,8 @@ def setup(decls, diagrams, *, public_names=None, interfaces=None):
         for definition in definitions.values():
             qualified = f'{alias}::{definition.name.local}'
             inf.type_names[qualified] = definition.name
+            if definition.classes:
+                inf.derived[definition.name] = definition.classes
             arities[qualified] = definition.arity
             for local, constructor in definition.constructors.items():
                 name = f'{alias}::{local}'
@@ -989,21 +1208,38 @@ def setup(decls, diagrams, *, public_names=None, interfaces=None):
         if n in arities or not n[0].isupper() or len(set(ps))!=len(ps): raise DiagramError(f'invalid type declaration {n}')
         arities[n]=len(ps)
     inf.arities = arities
+    derives = derives or {}
+    for n,ps,cs in decls:
+        if n in derives:
+            inf.derived[inf.type_names.get(n, n)] = derives[n]
     for n,ps,cs in decls:
         variables={p:inf.fresh() for p in ps}
         owner = inf.type_names.get(n, n)
         result = Ty(owner, tuple(variables.values()))
-        for c,ts in cs:
+        for rank,(c,ts) in enumerate(cs):
             if c in env or not c[0].isupper(): raise DiagramError(f'invalid or duplicate constructor {c}')
             args = tuple(inf.annotation(t, variables) for t in ts)
             t = arrows(*args, result)
             if isinstance(owner, NominalName):
                 tag = NominalName(owner.revision, owner.module, c)
-                v = Constructor(tag, t, len(args)).value()
+                v = Constructor(tag, t, len(args), rank).value()
                 vals['#ctor:' + c] = tag
             else:
-                v = Builtin(lambda *xs,c=c: Data(c,xs),len(args)) if args else Data(c,())
+                v = Builtin(lambda *xs,c=c,rank=rank: Data(c,xs,rank),len(args)) if args else Data(c,(),rank)
             poly(c,t,v); ctors[c]=(env[c],len(args))
+        for cls in sorted(derives.get(n, ())):
+            # Derived instances hold when the type parameters have the class,
+            # as in Haskell: Eq a => Eq (Tree a). Check every field under that
+            # assumption, using variables separate from the constructor schemes.
+            assumed = {p: inf.fresh() for p in ps}
+            for v in assumed.values():
+                inf.classes[v.id] = CLASSES[cls]
+            for c, ts in cs:
+                for field_ast in ts:
+                    try:
+                        inf.require(cls, inf.annotation(field_ast, assumed))
+                    except DiagramError as error:
+                        raise DiagramError(f'cannot derive {cls} for {n}: constructor {c}: {error}') from error
     return inf,env,vals,ctors
 
 

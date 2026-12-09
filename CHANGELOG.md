@@ -10,6 +10,8 @@
 - Make the native lexer opt-in (`DIAGRAM_LEXER=native`); the Python lexer is several hundred times faster on ordinary modules.
 - Warn about missing and unreachable match cases in `fun` and `fun-check`, with file, line and column; runtime `non-exhaustive match` errors now name the match.
 - Speed up the functional VM: no fuel ticks are compiled when fuel is off, internal operator names resolve from the module root, and saturated primitive operators are applied without partial applications (fib 25: 3.1 s to 0.9 s, now about 2x faster than the interpreter).
+- Make `==`, `!=`, `<`, `<=`, `>`, `>=` and `compare` class operators: `Eq a => a -> a -> Bool` and `Ord a => a -> a -> Bool`. Int, Int64, Word64, Bool, Unit and Text have instances. Lists, pairs and records have them when their parts do. Declared types opt in with `deriving Eq` or `deriving Eq, Ord`. Functions, morphisms, plans and resources are rejected at type-check time, and constraints cross module boundaries.
+- Specify `Int` as the mathematical integers. Add explicit `Int64` (checked) and `Word64` (modular, mod 2^64) types with `int64.*` and `word64.*` operations. `fun` now reads and prints integers longer than Python's 4,300-digit limit. Native code keeps the checked 64-bit subset of `Int` and rejects comparisons and fixed-width types it does not support.
 - Replace the README dashboard with a plain status summary and a generated [contributor tracker](docs/TRACKER.md) whose evidence paths are checked.
 
 ## 3.10.0-alpha43

@@ -13,7 +13,10 @@ from core import DiagramError, TYPES
 from syntax import compile_source
 from functional import (Parser, Infer, Scheme, Var, Ty, free, setup, Evaluator, deep,
                         Morphism, Plan, KW, pretty, map_children, children, RecordType,
-                        NominalName, Constructor, PublicType, arrow)
+                        NominalName, Constructor, PublicType, arrow, Builtin, INT,
+                        INT64_MIN, INT64_MAX, WORD64_MODULUS)
+
+FIXED_WIDTH = {'Int64': (INT64_MIN, INT64_MAX), 'Word64': (0, WORD64_MODULUS - 1)}
 
 STDLIB = Path(__file__).resolve().parent / 'stdlib'
 MANIFEST = 'diagram.json'
@@ -108,17 +111,24 @@ def init_project(root,name):
 
 
 def fresh_type(inf,t):
-    """Rename all free variables of an independently inferred closed scheme."""
+    """Rename all free variables of an independently inferred closed scheme.
+
+    Class constraints stamped on the exported variables carry over.
+    """
     m={v:inf.fresh() for v in sorted(free(t))}
     def go(x):
-        return m[x.id] if isinstance(x,Var) else map_children(x, go)
+        if isinstance(x,Var):
+            if x.classes:
+                inf.classes[m[x.id].id] = inf.classes.get(m[x.id].id, frozenset()) | x.classes
+            return m[x.id]
+        return map_children(x, go)
     return go(t)
 
 
 def public_type(t):
     if isinstance(t,Var): return True
     if isinstance(t, RecordType): return all(map(public_type, children(t)))
-    visible = isinstance(t.name, NominalName) or t.name in (TYPES | {'Unit','Pair','Hom','Plan','->','#list'})
+    visible = isinstance(t.name, NominalName) or t.name in (TYPES | {'Unit','Int64','Word64','Pair','Hom','Plan','->','#list'})
     return visible and all(map(public_type, t.args))
 
 
@@ -157,7 +167,8 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
     identity = revision if revision is not None else object()
     public_names = {n: NominalName(identity, module_name, n) for n in parser.public_types}
     interfaces = {**(interfaces or {}), **{n: u.exports for n, u in (dependencies or {}).items()}}
-    inf, env, vals, ctors = setup(ds, diagrams or {}, public_names=public_names, interfaces=interfaces)
+    inf, env, vals, ctors = setup(ds, diagrams or {}, public_names=public_names, interfaces=interfaces,
+                                  derives=parser.derives)
     exports = {}
     catalog = {key: definition for dep in (dependencies or {}).values()
                for key, definition in dep.catalog.items()}
@@ -166,12 +177,13 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
     for name, params, variants in ds:
         if name in public_names:
             members = {}
-            for label, fields in variants:
+            for rank, (label, fields) in enumerate(variants):
                 t = env[label].type
                 if not public_type(t):
                     raise DiagramError(f'public constructor {label} exposes a private nominal type')
-                members[label] = Constructor(vals['#ctor:' + label], t, len(fields))
-            definition = PublicType(public_names[name], len(params), members)
+                members[label] = Constructor(vals['#ctor:' + label], t, len(fields), rank)
+            definition = PublicType(public_names[name], len(params), members,
+                                    parser.derives.get(name, frozenset()))
             exports[name] = definition
             catalog[definition.name] = definition
     for n,(t,v) in (bindings or {}).items():
@@ -180,7 +192,7 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
     for n,u in (dependencies or {}).items():
         if n in env: raise DiagramError(f'duplicate imported name {n}')
         t=fresh_type(inf,u.type); env[n]=Scheme(frozenset(free(t)),t,u.effect_info)
-    inferred = inf.apply(inf.infer(e, env, ctors))
+    inferred = inf.stamp(inf.infer(e, env, ctors))
     from functional_ir import build as build_functional_ir
     typed_ir = build_functional_ir(e, {key: inf.apply(t) for key, t in inf.node_types.items()})
     issues = []
@@ -238,6 +250,17 @@ def with_arguments(unit, args):
         expected = inf.apply(expected)
         if isinstance(expected, Ty) and expected.name in unit.catalog:
             return variant(x, expected)
+        if isinstance(expected, Ty) and expected.name in FIXED_WIDTH and type(x) is int:
+            # A JSON integer for a fixed-width parameter must already be in
+            # range: no implicit wrapping or clamping on input.
+            low, high = FIXED_WIDTH[expected.name]
+            if not low <= x <= high:
+                raise DiagramError(f'{x} is outside the {expected.name} range [{low}, {high}]')
+            name = '#' + expected.name
+            if name not in constructor_env:
+                constructor_env[name] = Scheme(frozenset(), arrow(INT, expected))
+                constructor_values[name] = Builtin(lambda value: value, 1)
+            return ('app', ('var', name), ('lit', x))
         if x is None or type(x) in (bool, int, str):
             return ('lit', x)
         if type(x) is list:
@@ -268,7 +291,7 @@ def with_arguments(unit, args):
             raise DiagramError(f'argument {index}: {exc}') from exc
         expr = ('app', expr, arg)
         t = result
-    return Unit(inf.apply(t), expr, constructor_values, {'#entry': unit},
+    return Unit(inf.stamp(t), expr, constructor_values, {'#entry': unit},
                 catalog=unit.catalog)
 
 

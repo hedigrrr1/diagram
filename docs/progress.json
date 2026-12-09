@@ -27,11 +27,10 @@
           "next": "Type checking is still recursive; it runs on a large-stack thread."
         },
         {
-          "item": "Structural == and < beyond Int",
-          "status": "open",
-          "help": true,
-          "evidence": "",
-          "next": "Equality and ordering on Text, lists, records and data types; reject functions; identical on interpreter, VM and native."
+          "item": "Eq and Ord classes with deriving",
+          "status": "done",
+          "evidence": "tests/test_equality.py",
+          "next": "Interpreter and VM: every instance. Native: Int, and == on Text."
         },
         {
           "item": "Compile-time exhaustiveness and redundant-arm checks",
@@ -41,10 +40,9 @@
         },
         {
           "item": "One meaning for Int",
-          "status": "open",
-          "decision": true,
-          "evidence": "",
-          "next": "Choose checked 64-bit everywhere or arbitrary precision everywhere; today it depends on the backend."
+          "status": "done",
+          "evidence": "tests/test_equality.py",
+          "next": "Int is the integers; Int64 (checked) and Word64 (modular) are explicit types. Native runs the checked 64-bit subset of Int."
         }
       ]
     },
@@ -81,6 +79,13 @@
           "status": "open",
           "evidence": "",
           "next": "Multi-release effort; needs a runtime value representation first."
+        },
+        {
+          "item": "Native Eq/Ord beyond Int, and Int64/Word64",
+          "status": "open",
+          "help": true,
+          "evidence": "",
+          "next": "Text ordering (UTF-8 byte order), Bool, Unit, pairs, records and derived data in flow IR, plus Int64/Word64 registers; must match functional.compare_values."
         }
       ]
     },

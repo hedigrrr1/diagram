@@ -59,9 +59,10 @@ A `let rec f ... and g ... in ...` group lets both functions call each other. Ta
 
 | Operation | Behavior |
 | --- | --- |
-| `+`, `-`, `*` | Integer arithmetic |
+| `+`, `-`, `*` | Integer arithmetic on `Int`, the unbounded mathematical integers |
 | `/`, `%` | Floor quotient and corresponding remainder. For example, `-7/3` is `-3` and `-7%3` is `2`. A zero divisor raises an evaluation error. |
-| `==`, `!=`, `<`, `<=`, `>`, `>=` | Integer comparison |
+| `==`, `!=` | Equality at any type with an `Eq` instance |
+| `<`, `<=`, `>`, `>=` | Ordering at any type with an `Ord` instance; `compare(a,b)` returns `-1`, `0` or `1` |
 | `&&`, `\|\|` | Boolean conjunction and disjunction. The right operand runs only when needed. |
 
 The bundled `@std/list.df` exports `map(f,xs)`, `filter(f,xs)`, `fold(f,initial,xs)`, `rev(xs)`, `append(xs,ys)` and `length(xs)`. The fold visits elements from left to right. The invoice and inventory examples both use this library.
@@ -72,6 +73,46 @@ python3.12 catlang.py fun examples/records/reorder.df \
 ```
 
 Only tea is below its minimum. The program orders three cases, yielding `[{"sku":"tea","cases":3}]`.
+
+## Equality and ordering
+
+`==` and `!=` have type `Eq a => a -> a -> Bool`. `<`, `<=`, `>`, `>=` and `compare` need `Ord a`. `Eq` and `Ord` are compiler-known classes, not user-defined traits. A function that compares its arguments gets the constraint in its inferred type: `fun x y -> x < y` has type `Ord 'a => ('a -> ('a -> Bool))`. The constraint is checked wherever the variable is solved, including in other modules.
+
+| Type | `Eq` | `Ord` |
+| --- | --- | --- |
+| `Int`, `Int64`, `Word64`, `Bool` (`false < true`), `Unit` | yes | yes |
+| `Text` | yes | Unicode code point order, which matches UTF-8 byte order |
+| `[a]`, `(a, b)`, records | when every element or field has it | lexicographic. Records compare fields in label order. |
+| A declared type | with `deriving Eq` | with `deriving Eq, Ord` |
+| Functions, `Hom`, `Plan`, resources (`File`, `Permit`, ...) | no | no |
+
+```ocaml
+type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>) deriving Eq, Ord;
+Node(Leaf, 1, Leaf) == Node(Leaf, 1, Leaf)
+```
+
+A derived instance compares constructors by their position in the declaration, then their fields from left to right. `Tree<a>` has `Eq` exactly when `a` does, and every field is checked when the type is declared. `deriving Ord` requires `Eq`, so the two always agree. A type without a `deriving` clause cannot be compared. Morphisms have no `Eq` because equality of diagrams depends on the theory they are interpreted in, and structural equality would claim more than it can know. That comparison belongs to the graph tools, not `==`.
+
+Every instance satisfies these laws, and `tests/test_equality.py` checks them:
+
+- `==` is reflexive, symmetric and transitive.
+- `compare` is a total order: antisymmetric, transitive and total. `compare(a,b) == 0` exactly when `a == b`.
+- Each operator agrees with `compare`, so `a < b` is `compare(a,b) < 0`.
+
+The interpreter and VM compare any `Eq` or `Ord` value without using the host stack. Native code supports all six operators on `Int` and `==`/`!=` on `Text`. It rejects any other comparison at build time and never approximates one.
+
+## Integers
+
+`Int` is the mathematical integers. The interpreter and VM compute exactly at any size, and `fun` reads and prints integers of any length. Native executables support the signed 64-bit subset of `Int`. A constant outside that range is rejected at build time, and an operation whose exact result leaves the range stops the program with `integer overflow`. Native code never wraps.
+
+Fixed-width integers are separate types with their own operations, so no value changes meaning between backends:
+
+| Type | Range | Behavior | Operations |
+| --- | --- | --- | --- |
+| `Int64` | -2^63 to 2^63-1 | Checked: a result outside the range is an error | `int64.from_int`, `to_int`, `add`, `sub`, `mul`, `neg`, `div`, `mod`, `min`, `max` |
+| `Word64` | 0 to 2^64-1 | Modular: results are reduced modulo 2^64 | `word64.from_int`, `to_int`, `add`, `sub`, `mul`, `neg`, `div`, `mod`, `max` |
+
+`word64.from_int(0 - 1)` is `word64.max`, and `int64.add(int64.max, int64.from_int(1))` is an error. The operators `+`, `-` and `*` stay on `Int`. JSON arguments for an `Int64` or `Word64` parameter must already be in range. Native executables do not support `Int64` or `Word64` yet and reject them at build time.
 
 ## Lazy-tail streams
 
@@ -99,7 +140,7 @@ Functional instructions are compiled in memory for each invocation. The serializ
 
 ## Calling from JSON
 
-JSON integers, Booleans, strings and null supply `Int`, `Bool`, `Text` and `Unit` respectively. Objects supply records with source-language field names. Arrays supply homogeneous lists. For a parameter explicitly or implicitly constrained to a pair, a two-element array supplies its two components. Constraints are checked before the program executes. Public algebraic inputs use tagged JSON objects with constructor and fields keys. Functions and live capabilities have no JSON input representation.
+JSON integers, Booleans, strings and null supply `Int`, `Bool`, `Text` and `Unit` respectively. Integers may have any number of digits. A JSON integer also supplies an `Int64` or `Word64` parameter when it is in that type's range. Objects supply records with source-language field names. Arrays supply homogeneous lists. For a parameter explicitly or implicitly constrained to a pair, a two-element array supplies its two components. Constraints are checked before the program executes. Public algebraic inputs use tagged JSON objects with constructor and fields keys. Functions and live capabilities have no JSON input representation.
 
 ## Compiling a record function
 

@@ -5,6 +5,7 @@ import re
 import sys
 from pathlib import Path
 from core import DiagramError, LANGUAGE_VERSION
+from scalar import exact_json
 from functional import Parser, pretty, encode, KW, Morphism, Plan, hom, plan_type
 from modules import prepare, evaluate, public_type, NAME, ModuleLoader
 
@@ -79,7 +80,7 @@ class Session:
             t,_=self.bind(m[1],m[2]); return f'{m[1]}: {pretty(t)}'
         if line.startswith(':'): raise DiagramError('unknown command; use :help')
         u=self.check(line); v=evaluate(u,self.fuel)
-        return f'{pretty(u.type)} = {json.dumps(encode(v),ensure_ascii=False)}'
+        return f'{pretty(u.type)} = {exact_json(encode(v),ensure_ascii=False)}'
 
 
 def incomplete(source):
