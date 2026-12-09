@@ -23,7 +23,7 @@ DEEP_STACK_BYTES = 512 * 1024 * 1024
 DEEP_RECURSION_LIMIT = 400_000
 _deep_state = threading.local()
 _deep_lock = threading.Lock()
-_deep_users = 0
+_deep_limits = []
 _deep_saved_limit = None
 
 
@@ -38,13 +38,20 @@ def _start_deep_worker(target, previous):
         worker = threading.Thread(target=target, name='diagram-deep', daemon=True)
         try:
             worker.start()
-            return worker
+            return worker, size
         except RuntimeError:
             size //= 2
     threading.stack_size(previous)
     worker = threading.Thread(target=target, name='diagram-deep', daemon=True)
     worker.start()
-    return worker
+    return worker, 0
+
+
+def _recursion_limit_for_stack(stack_size, saved_limit):
+    if stack_size <= 0:
+        return saved_limit
+    scaled = DEEP_RECURSION_LIMIT * stack_size // DEEP_STACK_BYTES
+    return max(saved_limit, scaled)
 
 
 def deep(fn):
@@ -57,12 +64,14 @@ def deep(fn):
     """
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
-        global _deep_users, _deep_saved_limit
+        global _deep_saved_limit
         if getattr(_deep_state, 'active', False):
             return fn(*args, **kwargs)
         outcome = {}
+        ready = threading.Event()
 
         def target():
+            ready.wait()
             _deep_state.active = True
             try:
                 outcome['value'] = fn(*args, **kwargs)
@@ -70,27 +79,27 @@ def deep(fn):
                 outcome['error'] = error
 
         with _deep_lock:
-            if _deep_users == 0:
-                _deep_saved_limit = sys.getrecursionlimit()
-                sys.setrecursionlimit(max(_deep_saved_limit, DEEP_RECURSION_LIMIT))
-            _deep_users += 1
             previous = threading.stack_size()
             try:
-                worker = _start_deep_worker(target, previous)
-            except BaseException:
-                _deep_users -= 1
-                if _deep_users == 0:
-                    sys.setrecursionlimit(_deep_saved_limit)
-                raise
+                worker, stack_size = _start_deep_worker(target, previous)
             finally:
                 threading.stack_size(previous)
+            if not _deep_limits:
+                _deep_saved_limit = sys.getrecursionlimit()
+            worker_limit = _recursion_limit_for_stack(stack_size, _deep_saved_limit)
+            _deep_limits.append(worker_limit)
+            target_limit = min(_deep_limits)
+            if sys.getrecursionlimit() != target_limit:
+                sys.setrecursionlimit(target_limit)
+            ready.set()
         try:
             worker.join()
         finally:
             with _deep_lock:
-                _deep_users -= 1
-                if _deep_users == 0:
-                    sys.setrecursionlimit(_deep_saved_limit)
+                _deep_limits.remove(worker_limit)
+                next_limit = min(_deep_limits) if _deep_limits else _deep_saved_limit
+                if sys.getrecursionlimit() != next_limit:
+                    sys.setrecursionlimit(next_limit)
         if 'error' in outcome:
             error = outcome['error']
             if isinstance(error, RecursionError):

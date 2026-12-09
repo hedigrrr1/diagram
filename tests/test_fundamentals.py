@@ -178,8 +178,9 @@ class LargeModules(unittest.TestCase):
 
     def test_deep_falls_back_when_platform_rejects_large_stack_size(self):
         attempts = []
-        cap = 128 * 1024 * 1024
+        cap = 64 * 1024 * 1024
         real_stack_size = threading.stack_size
+        limit_before = sys.getrecursionlimit()
 
         def fake_stack_size(*args):
             if not args:
@@ -191,11 +192,30 @@ class LargeModules(unittest.TestCase):
             return real_stack_size(size)
 
         with mock.patch.object(functional.threading, 'stack_size', side_effect=fake_stack_size):
-            self.assertEqual(functional.deep(lambda x: x + 1)(41), 42)
-        self.assertGreaterEqual(len(attempts), 4)
+            observed_limit = functional.deep(sys.getrecursionlimit)()
+        expected_limit = max(limit_before, functional.DEEP_RECURSION_LIMIT * cap // functional.DEEP_STACK_BYTES)
+        self.assertEqual(observed_limit, expected_limit)
+        self.assertLess(observed_limit, functional.DEEP_RECURSION_LIMIT)
+        self.assertEqual(sys.getrecursionlimit(), limit_before)
         self.assertEqual(attempts[0], functional.DEEP_STACK_BYTES)
         self.assertIn(cap, attempts)
         self.assertEqual(attempts[-1], real_stack_size())
+
+    def test_deep_leaves_recursion_limit_alone_on_default_stack_fallback(self):
+        real_stack_size = threading.stack_size
+        limit_before = sys.getrecursionlimit()
+
+        def reject_custom_sizes(*args):
+            if not args:
+                return real_stack_size()
+            if args[0] > 0:
+                raise ValueError(f'size not valid: {args[0]} bytes')
+            return real_stack_size(args[0])
+
+        with mock.patch.object(functional.threading, 'stack_size', side_effect=reject_custom_sizes):
+            observed_limit = functional.deep(sys.getrecursionlimit)()
+        self.assertEqual(observed_limit, limit_before)
+        self.assertEqual(sys.getrecursionlimit(), limit_before)
 
     def test_deep_falls_back_when_worker_start_fails_on_large_stack(self):
         real_start = threading.Thread.start
@@ -213,12 +233,12 @@ class LargeModules(unittest.TestCase):
 
     def test_deep_restores_recursion_limit_if_worker_cannot_start(self):
         limit_before = sys.getrecursionlimit()
-        users_before = functional._deep_users
+        limits_before = list(functional._deep_limits)
         with mock.patch.object(functional.threading.Thread, 'start', side_effect=RuntimeError('boom')):
             with self.assertRaisesRegex(RuntimeError, 'boom'):
                 functional.deep(lambda: None)()
         self.assertEqual(sys.getrecursionlimit(), limit_before)
-        self.assertEqual(functional._deep_users, users_before)
+        self.assertEqual(functional._deep_limits, limits_before)
 
 
 PARTIAL = """type Shape = Circle(Int) | Square(Int) | Triangle(Int);
