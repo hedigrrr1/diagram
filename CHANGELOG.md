@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Make evaluation fuel opt-in everywhere: the interpreter, functional VM, flow runner, REPL and CLI default to no step bound; standalone executables read an optional `DIAGRAM_FUEL`.
+- Replace the fixed native call-depth limits (1,024 scalar, 256 Text) with a stack-byte budget on a 512 MiB thread; overflow still reports `call depth exceeded`.
+- Run the reference interpreter on an explicit continuation stack and share lexical scopes instead of copying the environment on each call; `sum(1000000)` no longer overflows the host stack.
+- Parse `let ... in` chains iteratively and run compiler passes on a large-stack thread, so modules with 10,000 definitions check and run; excessive nesting is a diagnostic, not a traceback.
+- Avoid rescanning the environment when generalizing ground `let` types (10,000-definition module: 438 s to 2.4 s).
+- Make the native lexer opt-in (`DIAGRAM_LEXER=native`); the Python lexer is several hundred times faster on ordinary modules.
+- Replace the README dashboard with a plain status summary and a generated [contributor tracker](docs/TRACKER.md) whose evidence paths are checked.
+
 ## 3.10.0-alpha43
 
 - Add checked `call_many` flow instructions for direct non-tail helper calls returning static pairs and closed records.

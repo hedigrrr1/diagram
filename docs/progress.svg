@@ -1,128 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="960" viewBox="0 0 1320 960" role="img" aria-labelledby="title desc">
-<title id="title">Diagram language progress dashboard</title>
-<desc id="desc">Four evidence metrics and six tracks of shipped, partial, and open milestones. This is a release snapshot, not a percentage of the entire roadmap.</desc>
-<defs>
-<linearGradient id="background" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#091325"/><stop offset="0.55" stop-color="#0d1930"/><stop offset="1" stop-color="#0a1020"/></linearGradient>
-<linearGradient id="accent" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#61e8bd"/><stop offset="0.5" stop-color="#63a9ff"/><stop offset="1" stop-color="#a28bff"/></linearGradient>
-<linearGradient id="compiler" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#142840"/><stop offset="1" stop-color="#13213a"/></linearGradient>
-<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#24405c" stroke-opacity=".16" stroke-width="1"/></pattern>
-<filter id="glow"><feGaussianBlur stdDeviation="12"/></filter>
-</defs>
-<rect width="1320" height="960" fill="url(#background)"/>
-<rect width="1320" height="960" fill="url(#grid)"/>
-<circle cx="1190" cy="75" r="80" fill="#578aff" opacity=".09" filter="url(#glow)"/>
-<path d="M955 50 1032 83 1112 45 1193 90 1270 46" fill="none" stroke="url(#accent)" stroke-width="2" opacity=".6"/>
-<path d="M1032 83 1082 128 1193 90 1243 131" fill="none" stroke="#50769a" stroke-width="2" opacity=".55"/>
-<circle cx="955" cy="50" r="5" fill="#68dcca"/>
-<circle cx="1032" cy="83" r="8" fill="#68dcca"/>
-<circle cx="1112" cy="45" r="5" fill="#68dcca"/>
-<circle cx="1193" cy="90" r="8" fill="#68dcca"/>
-<circle cx="1270" cy="46" r="5" fill="#68dcca"/>
-<circle cx="1082" cy="128" r="4" fill="#68dcca"/>
-<circle cx="1243" cy="131" r="4" fill="#68dcca"/>
-<rect x="48" y="40" width="7" height="86" rx="3" fill="url(#accent)"/>
-<text x="74" y="75" fill="#f1f8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="38" font-weight="800" letter-spacing="2">DIAGRAM / FIELD NOTES</text>
-<text x="76" y="111" fill="#b8c8db" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="20">From typed graphs toward a Diagram-written compiler</text>
-<text x="76" y="140" fill="#7590aa" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15" letter-spacing="1.4">RELEASE 3.10.0-alpha43  ·  SNAPSHOT 2026-12-06</text>
-<rect x="48" y="166" width="294" height="116" rx="18" fill="#13223a" stroke="#294663"/>
-<rect x="70" y="184" width="39" height="3" rx="1.5" fill="url(#accent)"/>
-<text x="70" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">4</text>
-<text x="160" y="212" fill="#a8c3d9" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing=".8">DIAGRAM-NATIVE STAGES</text>
-<text x="160" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">lexer + 3 C emitters</text>
-<rect x="358" y="166" width="294" height="116" rx="18" fill="#13223a" stroke="#294663"/>
-<rect x="380" y="184" width="39" height="3" rx="1.5" fill="url(#accent)"/>
-<text x="380" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">4</text>
-<text x="470" y="212" fill="#a8c3d9" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing=".8">STANDALONE SCALAR TYPES</text>
-<text x="470" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">Int · Bool · Unit · Text</text>
-<rect x="668" y="166" width="294" height="116" rx="18" fill="#13223a" stroke="#294663"/>
-<rect x="690" y="184" width="39" height="3" rx="1.5" fill="url(#accent)"/>
-<text x="690" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">117</text>
-<text x="780" y="212" fill="#a8c3d9" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing=".8">FOCUSED FLOW TESTS</text>
-<text x="780" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">passed on alpha43</text>
-<rect x="978" y="166" width="294" height="116" rx="18" fill="#13223a" stroke="#294663"/>
-<rect x="1000" y="184" width="39" height="3" rx="1.5" fill="url(#accent)"/>
-<text x="1000" y="237" fill="#eff8ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="47" font-weight="800">5/5</text>
-<text x="1090" y="212" fill="#a8c3d9" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700" letter-spacing=".8">PORTABILITY JOBS</text>
-<text x="1090" y="237" fill="#7794af" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="15">alpha42 Tests workflow</text>
-<text x="48" y="321" fill="#d5e4f2" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="18" font-weight="700" letter-spacing="1.5">ROADMAP TRACKS</text>
-<circle cx="960" cy="315" r="6" fill="#61e8bd"/>
-<text x="973" y="320" fill="#9cafc3" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700">SHIPPED</text>
-<circle cx="1077" cy="315" r="6" fill="#ffc46b"/>
-<text x="1090" y="320" fill="#9cafc3" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700">PARTIAL</text>
-<circle cx="1185" cy="315" r="6" fill="#8091a9"/>
-<text x="1198" y="320" fill="#9cafc3" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="13" font-weight="700">OPEN</text>
-<rect x="48" y="344" width="596" height="164" rx="18" fill="#111e32" stroke="#263d58"/>
-<rect x="70" y="368" width="5" height="30" rx="2.5" fill="#69a6ee"/>
-<text x="90" y="392" fill="#edf6ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="25" font-weight="800" letter-spacing="1.2">LANGUAGE</text>
-<text x="72" y="423" fill="#91abc5" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">ML-style source and typed computation graphs</text>
-<circle cx="80" cy="450" r="7" fill="#61e8bd"/>
-<text x="97" y="455" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">syntax + ADTs</text>
-<circle cx="356" cy="450" r="7" fill="#61e8bd"/>
-<text x="373" y="455" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">records + match</text>
-<circle cx="80" cy="479" r="7" fill="#ffc46b"/>
-<text x="97" y="484" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">static aggregates</text>
-<circle cx="356" cy="479" r="7" fill="#8091a9"/>
-<text x="373" y="484" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">effectful syntax</text>
-<rect x="676" y="344" width="596" height="164" rx="18" fill="url(#compiler)" stroke="#3f7794"/>
-<rect x="698" y="368" width="5" height="30" rx="2.5" fill="#61e8bd"/>
-<text x="718" y="392" fill="#edf6ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="25" font-weight="800" letter-spacing="1.2">COMPILER</text>
-<text x="700" y="423" fill="#91abc5" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">Move stages into Diagram, keep Python as reference</text>
-<circle cx="708" cy="450" r="7" fill="#61e8bd"/>
-<text x="725" y="455" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">native lexer</text>
-<circle cx="984" cy="450" r="7" fill="#ffc46b"/>
-<text x="1001" y="455" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">C emitters</text>
-<circle cx="708" cy="479" r="7" fill="#8091a9"/>
-<text x="725" y="484" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">parser + checker</text>
-<circle cx="984" cy="479" r="7" fill="#8091a9"/>
-<text x="1001" y="484" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">build driver</text>
-<rect x="48" y="528" width="596" height="164" rx="18" fill="#111e32" stroke="#263d58"/>
-<rect x="70" y="552" width="5" height="30" rx="2.5" fill="#69a6ee"/>
-<text x="90" y="576" fill="#edf6ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="25" font-weight="800" letter-spacing="1.2">RUNTIME</text>
-<text x="72" y="607" fill="#91abc5" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">Standalone execution without Python</text>
-<circle cx="80" cy="634" r="7" fill="#61e8bd"/>
-<text x="97" y="639" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">scalar binary</text>
-<circle cx="356" cy="634" r="7" fill="#61e8bd"/>
-<text x="373" y="639" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">Unicode Text</text>
-<circle cx="80" cy="663" r="7" fill="#ffc46b"/>
-<text x="97" y="668" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">aggregate ports</text>
-<circle cx="356" cy="663" r="7" fill="#8091a9"/>
-<text x="373" y="668" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">native effects</text>
-<rect x="676" y="528" width="596" height="164" rx="18" fill="#111e32" stroke="#263d58"/>
-<rect x="698" y="552" width="5" height="30" rx="2.5" fill="#69a6ee"/>
-<text x="718" y="576" fill="#edf6ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="25" font-weight="800" letter-spacing="1.2">TOOLING</text>
-<text x="700" y="607" fill="#91abc5" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">Everyday language experience</text>
-<circle cx="708" cy="634" r="7" fill="#61e8bd"/>
-<text x="725" y="639" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">formatter</text>
-<circle cx="984" cy="634" r="7" fill="#61e8bd"/>
-<text x="1001" y="639" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">REPL</text>
-<circle cx="708" cy="663" r="7" fill="#ffc46b"/>
-<text x="725" y="668" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">LSP + VS Code</text>
-<circle cx="984" cy="663" r="7" fill="#8091a9"/>
-<text x="1001" y="668" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">package manager</text>
-<rect x="48" y="712" width="596" height="164" rx="18" fill="#111e32" stroke="#263d58"/>
-<rect x="70" y="736" width="5" height="30" rx="2.5" fill="#69a6ee"/>
-<text x="90" y="760" fill="#edf6ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="25" font-weight="800" letter-spacing="1.2">SYSTEMS</text>
-<text x="72" y="791" fill="#91abc5" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">Experimental targets and protocols</text>
-<circle cx="80" cy="818" r="7" fill="#ffc46b"/>
-<text x="97" y="823" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">RV64 guests</text>
-<circle cx="356" cy="818" r="7" fill="#ffc46b"/>
-<text x="373" y="823" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">capability VM</text>
-<circle cx="80" cy="847" r="7" fill="#ffc46b"/>
-<text x="97" y="852" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">distributed plans</text>
-<circle cx="356" cy="847" r="7" fill="#8091a9"/>
-<text x="373" y="852" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">hardware run</text>
-<rect x="676" y="712" width="596" height="164" rx="18" fill="#111e32" stroke="#263d58"/>
-<rect x="698" y="736" width="5" height="30" rx="2.5" fill="#69a6ee"/>
-<text x="718" y="760" fill="#edf6ff" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="25" font-weight="800" letter-spacing="1.2">SEMANTICS</text>
-<text x="700" y="791" fill="#91abc5" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">Specifications and executable evidence</text>
-<circle cx="708" cy="818" r="7" fill="#61e8bd"/>
-<text x="725" y="823" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">finite core spec</text>
-<circle cx="984" cy="818" r="7" fill="#ffc46b"/>
-<text x="1001" y="823" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">selected Lean</text>
-<circle cx="708" cy="847" r="7" fill="#8091a9"/>
-<text x="725" y="852" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">full refinement</text>
-<circle cx="984" cy="847" r="7" fill="#8091a9"/>
-<text x="1001" y="852" fill="#d2e2f0" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="17">publication</text>
-<path d="M48 915H1272" stroke="#29415a"/>
-<text x="48" y="938" fill="#829ab2" font-family="Inter,ui-sans-serif,system-ui,sans-serif" font-size="16">Milestones are evidence labels, not a percentage of the full roadmap. Details: docs/ROADMAP_STATUS.md</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="490" viewBox="0 0 880 490" role="img" aria-labelledby="title desc">
+<title id="title">Diagram implementation status</title>
+<desc id="desc">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</desc>
+<rect width="880" height="490" fill="#ffffff"/>
+<text x="40" y="52" font-family="Georgia,Times New Roman,serif" font-size="26" fill="#1a1a1a">Diagram — implementation status</text>
+<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 27 tracked items: 11 done, 8 partial, 8 open</text>
+<rect x="40" y="96" width="12" height="12" fill="#2e6b4a" stroke="#555555" stroke-width="1"/>
+<text x="58" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">done</text>
+<rect x="124" y="96" width="12" height="12" fill="#c8962e" stroke="#555555" stroke-width="1"/>
+<text x="142" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">partial</text>
+<rect x="208" y="96" width="12" height="12" fill="#ffffff" stroke="#555555" stroke-width="1"/>
+<text x="226" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">open</text>
+<text x="40" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555">AREA</text>
+<text x="560" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555">ITEMS</text>
+<text x="380" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="end">DONE</text>
+<text x="456" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="end">PARTIAL</text>
+<text x="522" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="end">OPEN</text>
+<line x1="40" y1="146" x2="840" y2="146" stroke="#1a1a1a" stroke-width="1"/>
+<text x="40" y="170" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Core language</text>
+<text x="40" y="186" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Functional .df source: syntax, types, evaluation</text>
+<text x="380" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
+<text x="456" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="522" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">2</text>
+<rect x="560" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Syntax, ADTs, records, pattern matching: done</title></rect>
+<rect x="590" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Unbounded evaluation (fuel opt-in, deep non-tail recursion): done</title></rect>
+<rect x="620" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Large modules (10,000 top-level definitions): done</title></rect>
+<rect x="650" y="160" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Compile-time exhaustiveness and redundant-arm checks: partial</title></rect>
+<rect x="680" y="160" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Structural == and &lt; beyond Int: open</title></rect>
+<rect x="710" y="160" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>One meaning for Int: open</title></rect>
+<line x1="40" y1="196" x2="840" y2="196" stroke="#d0d0d0" stroke-width="1"/>
+<text x="40" y="216" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Execution engines</text>
+<text x="40" y="232" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Interpreter, functional VM, native flow executables</text>
+<text x="380" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
+<text x="456" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="522" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<rect x="560" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Reference interpreter with explicit continuation stack: done</title></rect>
+<rect x="590" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Standalone native Int/Bool/Unit/Text executables: done</title></rect>
+<rect x="620" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Native fuel opt-in and stack-budget call depth: done</title></rect>
+<rect x="650" y="206" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Functional stack VM: partial</title></rect>
+<rect x="680" y="206" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Native lists, closures and garbage collection: open</title></rect>
+<line x1="40" y1="242" x2="840" y2="242" stroke="#d0d0d0" stroke-width="1"/>
+<text x="40" y="262" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Self-hosting compiler</text>
+<text x="40" y="278" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Compiler stages written in Diagram</text>
+<text x="380" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="456" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="522" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">2</text>
+<rect x="560" y="252" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>C emitters (case, scaffold, interface) as native helpers: done</title></rect>
+<rect x="590" y="252" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Native lexer: partial</title></rect>
+<rect x="620" y="252" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Parser and type checker in Diagram: open</title></rect>
+<rect x="650" y="252" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Build driver without Python: open</title></rect>
+<line x1="40" y1="288" x2="840" y2="288" stroke="#d0d0d0" stroke-width="1"/>
+<text x="40" y="308" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Tooling</text>
+<text x="40" y="324" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Everyday developer experience</text>
+<text x="380" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
+<text x="456" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="522" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<rect x="560" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Formatter: done</title></rect>
+<rect x="590" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>REPL and branching debugger: done</title></rect>
+<rect x="620" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Local dependencies and lock file: done</title></rect>
+<rect x="650" y="298" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Language server and editor support: partial</title></rect>
+<rect x="680" y="298" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Package registry: open</title></rect>
+<line x1="40" y1="334" x2="840" y2="334" stroke="#d0d0d0" stroke-width="1"/>
+<text x="40" y="354" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Semantics and verification</text>
+<text x="40" y="370" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Specifications and checked evidence</text>
+<text x="380" y="361" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="456" y="361" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="522" y="361" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<rect x="560" y="344" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Finite core specification: done</title></rect>
+<rect x="590" y="344" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Lean proofs of selected finite models: partial</title></rect>
+<rect x="620" y="344" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Refinement from model to implementation: open</title></rect>
+<line x1="40" y1="380" x2="840" y2="380" stroke="#d0d0d0" stroke-width="1"/>
+<text x="40" y="400" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Systems (experimental)</text>
+<text x="40" y="416" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Kernel, VM and distribution research</text>
+<text x="380" y="407" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
+<text x="456" y="407" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
+<text x="522" y="407" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<rect x="560" y="390" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>RV64 guests under QEMU: partial</title></rect>
+<rect x="590" y="390" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Capability system VM: partial</title></rect>
+<rect x="620" y="390" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Distributed plans over loopback RPC: partial</title></rect>
+<rect x="650" y="390" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Physical hardware run: open</title></rect>
+<line x1="40" y1="426" x2="840" y2="426" stroke="#d0d0d0" stroke-width="1"/>
+<text x="40" y="456" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</text>
+<text x="40" y="472" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Items, evidence and next steps: docs/TRACKER.md. Generated by scripts/render_progress.py.</text>
 </svg>
