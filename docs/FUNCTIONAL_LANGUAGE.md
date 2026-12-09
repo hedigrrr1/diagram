@@ -55,7 +55,7 @@ let rec sum acc xs = match xs with
 end in sum(0, [2,3,5])
 ```
 
-A `let rec f ... and g ... in ...` group lets both functions call each other. Tail calls, including calls from one group member to another, use the evaluator's loop. In the reference interpreter, non-tail calls use the host stack. In the functional VM they use explicit call frames. Evaluation also has a step budget set with `--fuel`.
+A `let rec f ... and g ... in ...` group lets both functions call each other. Tail calls, including calls from one group member to another, use the evaluator's loop. Non-tail calls use an explicit heap stack in both the reference interpreter and the functional VM, so recursion depth is bounded by memory. Evaluation is unbounded by default; `--fuel N` sets a step budget.
 
 | Operation | Behavior |
 | --- | --- |

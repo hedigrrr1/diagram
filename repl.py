@@ -10,7 +10,7 @@ from modules import prepare, evaluate, public_type, NAME, ModuleLoader
 
 
 class Session:
-    def __init__(self,fuel=100000):
+    def __init__(self,fuel=None):
         self.fuel=fuel; self.bindings={}; self.interfaces={}
 
     def check(self,source): return prepare(source,bindings=self.bindings,interfaces=self.interfaces)
@@ -123,8 +123,9 @@ def display_error(source, exc):
     return f'error: {message}\n  {line + 1} | {excerpt}\n    | {" " * column}^'
 
 
-def run_repl(fuel=100000,inp=None,out=None):
-    if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
+def run_repl(fuel=None,inp=None,out=None):
+    from functional import check_fuel
+    check_fuel(fuel)
     inp=sys.stdin if inp is None else inp; out=sys.stdout if out is None else out
     session=Session(fuel)
     interactive=inp.isatty()

@@ -1,4 +1,9 @@
-"""Use the Diagram-authored native lexer for functional source token spans."""
+"""Use the Diagram-authored native lexer for functional source token spans.
+
+The native lexer is opt-in (DIAGRAM_LEXER=native). It runs one helper process
+per 256-character chunk and is several hundred times slower than the Python
+reference lexer on ordinary modules, so the frontend uses Python by default.
+"""
 from __future__ import annotations
 
 from functools import lru_cache
@@ -36,7 +41,7 @@ def _helper():
         expected = _expected_digest(SOURCE)
         identity = b'\0'.join((SOURCE.read_bytes(), BOOTSTRAP.read_bytes(),
                                resolved.encode(), sys.platform.encode(),
-                               platform.machine().encode(), b'-std=c11 -O2'))
+                               platform.machine().encode(), b'-std=c11 -O2 -pthread'))
         key = sha256(identity).hexdigest()
         base = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'diagram' / 'lexer'
         try:
@@ -74,7 +79,7 @@ def scan(source):
         width = len(source.encode('utf-8'))
     except UnicodeEncodeError:
         return None
-    if (_building or os.environ.get('DIAGRAM_LEXER') == 'python' or
+    if (_building or os.environ.get('DIAGRAM_LEXER') != 'native' or
             '\0' in source or width > MAX_ARGUMENT):
         return None
     if not source:

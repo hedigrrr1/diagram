@@ -3,9 +3,10 @@
 Each call frame owns its program counter, operands and lexical environment.
 Only the compiler constructs code. Scalar graph bytecode has a separate format.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from core import DiagramError
-from functional import Builtin, Closure, Cons, EMPTY_LIST, Record, lookup_path, match
+from functional import (Builtin, Closure, Cons, EMPTY_LIST, Record, Scope, check_fuel,
+                        lookup_path, match)
 from functional_ir import Expr, build as build_ir, to_source
 
 
@@ -86,9 +87,10 @@ class Compiler:
             self.patch(end)
         elif tag == 'letrec_group':
             names = data
+            self.emit('open_rec', names, not tail)
             for rhs in children[:-1]:
                 self.expression(rhs)
-            self.emit('bind_rec', names, not tail)
+            self.emit('fill_rec', names)
             self.expression(children[-1], tail)
             if not tail:
                 self.emit('leave')
@@ -96,10 +98,12 @@ class Compiler:
             rhs, body = children
             if tag == 'let':
                 name, recursive = data
-                self.expression(rhs)
                 if recursive:
-                    self.emit('bind_rec', (name,), not tail)
+                    self.emit('open_rec', (name,), not tail)
+                    self.expression(rhs)
+                    self.emit('fill_rec', (name,))
                 else:
+                    self.expression(rhs)
                     self.emit('bind', name, not tail)
             else:
                 self.expression(rhs)
@@ -125,13 +129,15 @@ class Compiler:
             raise DiagramError(f'cannot compile functional expression {tag}')
 
 
-@dataclass
 class Frame:
-    code: tuple
-    env: dict
-    pc: int = 0
-    stack: list = field(default_factory=list)
-    scopes: list = field(default_factory=list)
+    __slots__ = ('code', 'env', 'pc', 'stack', 'scopes')
+
+    def __init__(self, code, env):
+        self.code = code
+        self.env = env
+        self.pc = 0
+        self.stack = []
+        self.scopes = None
 
     def take(self, count):
         if count == 0:
@@ -140,20 +146,25 @@ class Frame:
         del self.stack[-count:]
         return values
 
-    def bind(self, bindings, restore):
+    def save(self, restore):
         if restore:
+            if self.scopes is None:
+                self.scopes = []
             self.scopes.append(self.env)
-        self.env = {**self.env, **bindings}
+
+    def bind(self, bindings, restore):
+        self.save(restore)
+        self.env = self.env.child(bindings)
 
 
 class FunctionalVM:
     accepts_typed_ir = True
 
-    def __init__(self, fuel):
-        self.fuel = fuel
+    def __init__(self, fuel=None):
+        self.fuel = check_fuel(fuel)
 
     def eval(self, expr, env):
-        frame = Frame(Compiler().finish(expr), env)
+        frame = Frame(Compiler().finish(expr), Scope.of(env))
         callers = []
         while True:
             instruction = frame.code[frame.pc]
@@ -161,9 +172,10 @@ class FunctionalVM:
             op = instruction[0]
             stack = frame.stack
             if op == 'tick':
-                self.fuel -= 1
-                if self.fuel < 0:
-                    raise DiagramError('evaluation fuel exhausted')
+                if self.fuel is not None:
+                    self.fuel -= 1
+                    if self.fuel < 0:
+                        raise DiagramError('evaluation fuel exhausted')
             elif op == 'push':
                 stack.append(instruction[1])
             elif op == 'load':
@@ -173,7 +185,7 @@ class FunctionalVM:
                 stack.append(value)
             elif op == 'closure':
                 _, param, body, code = instruction
-                stack.append(CompiledClosure(param, body, dict(frame.env), code))
+                stack.append(CompiledClosure(param, body, frame.env, code))
             elif op in ('call', 'tailcall'):
                 arg = stack.pop()
                 fn = stack.pop()
@@ -183,7 +195,7 @@ class FunctionalVM:
                     code = fn.code if isinstance(fn, CompiledClosure) else Compiler().finish(fn.body)
                     if op == 'call':
                         callers.append(frame)
-                    frame = Frame(code, {**fn.env, fn.arg: arg})
+                    frame = Frame(code, Scope.of(fn.env).bind(fn.arg, arg))
                 else:
                     raise DiagramError('not a function')
             elif op == 'return':
@@ -213,13 +225,15 @@ class FunctionalVM:
                 if not stack.pop():
                     frame.pc = instruction[1]
             elif op == 'bind':
-                frame.bind({instruction[1]: stack.pop()}, instruction[2])
-            elif op == 'bind_rec':
+                frame.save(instruction[2])
+                frame.env = frame.env.bind(instruction[1], stack.pop())
+            elif op == 'open_rec':
+                # Closures built next capture this scope; fill_rec ties the knot.
+                frame.save(instruction[2])
+                frame.env = frame.env.recursive(instruction[1])
+            elif op == 'fill_rec':
                 names = instruction[1]
-                bindings = dict(zip(names, frame.take(len(names))))
-                for fn in bindings.values():
-                    fn.env.update(bindings)
-                frame.bind(bindings, instruction[2])
+                frame.env.fill(dict(zip(names, frame.take(len(names)))))
             elif op in ('try_pattern', 'bind_pattern'):
                 bindings = match(instruction[1], stack[-1], frame.env)
                 if bindings is None:

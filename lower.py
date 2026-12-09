@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from collections import Counter,deque
 from core import Builder,DiagramError,signature,value_type
-from functional import (Evaluator, Closure, Builtin, Morphism, Ty, flatten,
+from functional import (Evaluator, Closure, Builtin, Morphism, Ty, flatten, extend,
                         unflatten, boundary_types, structural_pattern)
 from functional_ir import to_source
 
@@ -86,13 +86,14 @@ class Symbolic:
         return b.finish(name,tuple(take(w) for w in outs))
 
 
-def lower(source,diagrams=None,name='lowered',fuel=100000):
+def lower(source,diagrams=None,name='lowered',fuel=None):
     from modules import prepare
     return lower_unit(prepare(source, diagrams), name, fuel)
 
 
-def lower_unit(unit, name='lowered', fuel=100000):
-    if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
+def lower_unit(unit, name='lowered', fuel=None):
+    from functional import check_fuel
+    check_fuel(fuel)
     t = unit.type
     if not isinstance(t,Ty) or t.name!='->': raise DiagramError('lowering expects a first-order function')
     a,b=t.args; ins,outs=types(a),types(b); s=Symbolic(ins)
@@ -121,7 +122,7 @@ def lower_unit(unit, name='lowered', fuel=100000):
         return cache[key]
     fn = specialize(unit)
     arg = unflatten(a, iter(s.inputs))
-    if isinstance(fn,Closure): result=ev.eval(fn.body,{**fn.env,fn.arg:arg})
+    if isinstance(fn,Closure): result=ev.eval(fn.body,extend(fn.env,{fn.arg:arg}))
     elif isinstance(fn,Builtin): result=fn.call(arg)
     else: raise DiagramError('lowering expects a callable value')
     d=s.finish(flatten(b,result),name)

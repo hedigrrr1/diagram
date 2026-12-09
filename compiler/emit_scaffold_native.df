@@ -5,12 +5,22 @@
 let header mode width out_width digest =
   (if mode == 1 then "/* Diagram native Text flow: checked UTF-8 scalar execution. */"
    else "/* Diagram native flow v1: generated from a checked flow artifact. */") ++ "\n" ++
+  "#define _POSIX_C_SOURCE 200809L\n" ++
   "#include <stdint.h>\n#include <inttypes.h>\n#include <stddef.h>\n" ++
   "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n" ++
-  "#include <errno.h>\n" ++
+  "#include <errno.h>\n#include <pthread.h>\n" ++
   "#define ARG_WIDTH " ++ to_text(width) ++ "\n" ++
   "#define OUT_WIDTH " ++ to_text(out_width) ++ "\n" ++
-  "static const char *diagram_digest = \"" ++ digest ++ "\";"
+  "static const char *diagram_digest = \"" ++ digest ++ "\";\n" ++
+  "#define DIAGRAM_STACK_BYTES ((size_t)512 << 20)\n" ++
+  "static uintptr_t diagram_stack_base;\n" ++
+  "static size_t diagram_stack_budget;\n" ++
+  "static inline int diagram_stack_exhausted(void) {\n" ++
+  "  char marker;\n" ++
+  "  uintptr_t here = (uintptr_t)&marker;\n" ++
+  "  if (!diagram_stack_base) return 0;\n" ++
+  "  return (here < diagram_stack_base ? diagram_stack_base - here : here - diagram_stack_base) > diagram_stack_budget;\n" ++
+  "}"
 in
 let run_open mode =
   if mode == 1 then
@@ -26,6 +36,38 @@ let run_open mode =
     "  for (;;) {\n    switch (block) {"
 in
 let main_open mode param_count =
+  (if mode == 1 then
+    "typedef struct { const Value *input; Value *output; uint64_t *fuel; size_t *memory; int status; } DiagramRun;\n" ++
+    "static void *diagram_run(void *data) {\n" ++
+    "  DiagramRun *run = data;\n" ++
+    "  char base;\n" ++
+    "  diagram_stack_base = (uintptr_t)&base;\n" ++
+    "  run->status = run_block(0, run->input, run->output, run->fuel, 0, run->memory);\n" ++
+    "  return NULL;\n" ++
+    "}\n"
+   else
+    "typedef struct { const int64_t *input; int64_t *output; uint64_t *fuel; int status; } DiagramRun;\n" ++
+    "static void *diagram_run(void *data) {\n" ++
+    "  DiagramRun *run = data;\n" ++
+    "  char base;\n" ++
+    "  diagram_stack_base = (uintptr_t)&base;\n" ++
+    "  run->status = run_block(0, run->input, run->output, run->fuel, 0);\n" ++
+    "  return NULL;\n" ++
+    "}\n") ++
+  "static int diagram_start(DiagramRun *run) {\n" ++
+  "  pthread_attr_t attr;\n" ++
+  "  pthread_t thread;\n" ++
+  "  diagram_stack_budget = DIAGRAM_STACK_BYTES - ((size_t)1 << 20);\n" ++
+  "  if (!pthread_attr_init(&attr)) {\n" ++
+  "    int started = !pthread_attr_setstacksize(&attr, DIAGRAM_STACK_BYTES) &&\n" ++
+  "                  !pthread_create(&thread, &attr, diagram_run, run);\n" ++
+  "    pthread_attr_destroy(&attr);\n" ++
+  "    if (started) { pthread_join(thread, NULL); return run->status; }\n" ++
+  "  }\n" ++
+  "  diagram_stack_budget = (size_t)4 << 20;\n" ++
+  "  diagram_run(run);\n" ++
+  "  return run->status;\n" ++
+  "}\n" ++
   "int main(int argc, char **argv) {\n" ++
   "  if (argc == 2 && strcmp(argv[1], \"--digest\") == 0) { puts(diagram_digest); return 0; }\n" ++
   "  if (argc != " ++ to_text(param_count + 1) ++ ") { fputs(\"wrong argument count\\n\", stderr); return 2; }\n" ++
@@ -34,17 +76,41 @@ in
 let main_middle mode memory_limit =
   if mode == 1 then
     "  Value output[OUT_WIDTH] = {0};\n" ++
-    "  uint64_t fuel = 100000;\n" ++
+    "  uint64_t fuel = UINT64_MAX;\n" ++
+    "  const char *fuel_text = getenv(\"DIAGRAM_FUEL\");\n" ++
+    "  if (fuel_text) {\n" ++
+    "    char *fuel_end;\n" ++
+    "    errno = 0;\n" ++
+    "    uintmax_t fuel_value = strtoumax(fuel_text, &fuel_end, 10);\n" ++
+    "    if (errno == ERANGE || !fuel_text[0] || *fuel_end || fuel_text[0] == '-' || !fuel_value) {\n" ++
+    "      fputs(\"DIAGRAM_FUEL must be a positive integer\\n\", stderr);\n" ++
+    "      return 2;\n" ++
+    "    }\n" ++
+    "    fuel = (uint64_t)fuel_value;\n" ++
+    "  }\n" ++
     "  size_t memory = " ++ to_text(memory_limit) ++ ";\n" ++
-    "  int status = run_block(0, input, output, &fuel, 0, &memory);\n" ++
+    "  DiagramRun run = {input, output, &fuel, &memory, 0};\n" ++
+    "  int status = diagram_start(&run);\n" ++
     "  if (status) {\n" ++
     "    const char *errors[] = {\"ok\", \"integer overflow\", \"invalid block\", \"fuel exhausted\", \"call depth exceeded\", \"integer division by zero\", \"Text memory limit exhausted\", \"invalid internal UTF-8 Text\"};\n" ++
     "    fprintf(stderr, \"%s\\n\", status <= 7 ? errors[status] : \"native flow failure\");\n" ++
     "    return 3;\n  }\n  fputs(\"{\\\"values\\\":[\", stdout);"
   else
     "  int64_t output[OUT_WIDTH] = {0};\n" ++
-    "  uint64_t fuel = 100000;\n" ++
-    "  int status = run_block(0, input, output, &fuel, 0);\n" ++
+    "  uint64_t fuel = UINT64_MAX;\n" ++
+    "  const char *fuel_text = getenv(\"DIAGRAM_FUEL\");\n" ++
+    "  if (fuel_text) {\n" ++
+    "    char *fuel_end;\n" ++
+    "    errno = 0;\n" ++
+    "    uintmax_t fuel_value = strtoumax(fuel_text, &fuel_end, 10);\n" ++
+    "    if (errno == ERANGE || !fuel_text[0] || *fuel_end || fuel_text[0] == '-' || !fuel_value) {\n" ++
+    "      fputs(\"DIAGRAM_FUEL must be a positive integer\\n\", stderr);\n" ++
+    "      return 2;\n" ++
+    "    }\n" ++
+    "    fuel = (uint64_t)fuel_value;\n" ++
+    "  }\n" ++
+    "  DiagramRun run = {input, output, &fuel, 0};\n" ++
+    "  int status = diagram_start(&run);\n" ++
     "  if (status) {\n" ++
     "    const char *errors[] = {\"ok\", \"integer overflow\", \"invalid block\", \"fuel exhausted\", \"call depth exceeded\", \"integer division by zero\"};\n" ++
     "    fprintf(stderr, \"%s\\n\", status <= 5 ? errors[status] : \"native flow failure\");\n" ++

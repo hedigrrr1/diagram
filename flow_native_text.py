@@ -16,7 +16,6 @@ MAX_TEXT_CONSTANT = 65536
 MAX_TEXT_MEMORY = 16 * 1024 * 1024
 MAX_TEXT_WIDTH = 64
 MAX_TEXT_BLOCK_OPS = 256
-MAX_TEXT_DEPTH = 256
 UPPER_TABLE = Path(__file__).resolve().parent / 'runtime' / 'unicode_upper_15_0.txt'
 
 
@@ -229,7 +228,7 @@ def reference_operation(op, register):
             rows.append(f'        Value {dest} = {{.n={_literal(number)}}};')
     elif tag == 'call':
         target, refs = op[1:]
-        rows += [f'        if (depth >= {MAX_TEXT_DEPTH}) return 4;',
+        rows += ['        if (diagram_stack_exhausted()) return 4;',
                   f'        Value ca{register}[ARG_WIDTH] = {{0}};']
         rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
         rows += [f'        Value cr{register}[1] = {{0}};',
@@ -238,7 +237,7 @@ def reference_operation(op, register):
                   f'        Value {dest} = cr{register}[0];']
     elif tag == 'call_many':
         target, refs, count = op[1:]
-        rows += [f'        if (depth >= {MAX_TEXT_DEPTH}) return 4;',
+        rows += ['        if (diagram_stack_exhausted()) return 4;',
                  f'        Value ca{register}[ARG_WIDTH] = {{0}};']
         rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
         rows += [f'        Value cr{register}[{max(1, count)}] = {{0}};',

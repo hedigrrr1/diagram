@@ -2,18 +2,79 @@
 
 This is deliberately separated from effectful execution. Validated resource-aware
 code can cross the unrestricted boundary as a Plan; live resources cannot.
-General recursion is explicitly marked `rec`, fuel-bounded by the evaluator.
+General recursion is explicitly marked `rec`; evaluation fuel is an opt-in bound.
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
 from effects import Footprint
 from record_types import Record, RecordType, record_type
+import functools
 import re
 import json
 import operator
+import sys
+import threading
 import plan_effects
 from core import Diagram, DiagramError, Machine, optimize, TYPES
 from scalar import decimal_text
+
+
+DEEP_STACK_BYTES = 512 * 1024 * 1024
+DEEP_RECURSION_LIMIT = 400_000
+_deep_state = threading.local()
+_deep_lock = threading.Lock()
+_deep_users = 0
+_deep_saved_limit = None
+
+
+def deep(fn):
+    """Run a tree-walking compiler pass on a large-stack worker thread.
+
+    Parsing, checking and code generation recurse over the source tree. Deeply
+    nested programs therefore need more than the host's default stack; running
+    on a dedicated thread raises that bound to memory and reports an overflow as
+    a DiagramError rather than a Python traceback.
+    """
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        global _deep_users, _deep_saved_limit
+        if getattr(_deep_state, 'active', False):
+            return fn(*args, **kwargs)
+        outcome = {}
+
+        def target():
+            _deep_state.active = True
+            try:
+                outcome['value'] = fn(*args, **kwargs)
+            except BaseException as error:  # re-raised on the calling thread
+                outcome['error'] = error
+
+        with _deep_lock:
+            if _deep_users == 0:
+                _deep_saved_limit = sys.getrecursionlimit()
+                sys.setrecursionlimit(max(_deep_saved_limit, DEEP_RECURSION_LIMIT))
+            _deep_users += 1
+            previous = threading.stack_size()
+            try:
+                threading.stack_size(DEEP_STACK_BYTES)
+                worker = threading.Thread(target=target, name='diagram-deep', daemon=True)
+                worker.start()
+            finally:
+                threading.stack_size(previous)
+        try:
+            worker.join()
+        finally:
+            with _deep_lock:
+                _deep_users -= 1
+                if _deep_users == 0:
+                    sys.setrecursionlimit(_deep_saved_limit)
+        if 'error' in outcome:
+            error = outcome['error']
+            if isinstance(error, RecursionError):
+                raise DiagramError('program is nested too deeply to compile') from error
+            raise error
+        return outcome['value']
+    return wrapper
 
 
 @dataclass(frozen=True)
@@ -106,7 +167,7 @@ def lookup_path(name, env):
 
 
 class Infer:
-    def __init__(self): self.next=0; self.sub={}; self.matches=[]; self.plan_info={}; self.obligations=[]; self.node_types={}
+    def __init__(self): self.next=0; self.sub={}; self.matches=[]; self.plan_info={}; self.obligations=[]; self.node_types={}; self.envfree_cache={}
     def fresh(self):
         v=Var(self.next); self.next+=1; return v
     def apply(self,t):
@@ -181,14 +242,30 @@ class Infer:
         return go(s.type)
     def generalize(self,env,t):
         t=self.apply(t)
+        candidates=free(t)
+        if not candidates:
+            # A ground type has nothing to quantify; skip the environment scan.
+            return Scheme(frozenset(),t)
         def envfree(s):
             # Generalized variables are bound; never follow their old substitutions.
             def walk(x):
                 if isinstance(x,Var): return set() if x.id in s.vars else free(self.apply(x))
                 return set().union(*(walk(y) for y in children(x)))
             return walk(s.type)-s.vars
-        bound=set().union(*(envfree(s) for s in env.values()))
-        return Scheme(frozenset(free(t)-bound),t)
+        # Substitution only refines variables, so a scheme's environment-free
+        # variables are found again by applying the previous answer.
+        cache=self.envfree_cache
+        bound=set()
+        for s in env.values():
+            hit=cache.get(id(s))
+            if hit is not None and hit[0] is s:
+                fv=set().union(*(free(self.apply(Var(v))) for v in hit[1])) if hit[1] else set()
+            else:
+                fv=envfree(s)
+            if hit is None or hit[1]!=fv:
+                cache[id(s)]=(s,frozenset(fv))
+            bound|=fv
+        return Scheme(frozenset(candidates-bound),t)
     def infer(self,e,env,ctors):
         try:
             result = self._infer(e, env, ctors)
@@ -542,41 +619,52 @@ class Parser:
         e = ('lit', None) if self.public_types and self.peek() == '<EOF>' else self.expr()
         self.expect('<EOF>'); return ds,e
     def expr(self):
+        # A `let ... in` chain is parsed in a loop and folded afterwards, so a
+        # module with thousands of top-level definitions does not recurse.
+        pending = []
+        while self.peek() == 'let':
+            start = self.i
+            pending.append((start, self._let_head()))
         start = self.i
         raw = self._expr()
         result = self.mark(raw, start)
         if id(raw) in self.match_sites:
             self.match_sites[id(result)] = self.match_sites.pop(id(raw))
+        for start, build in reversed(pending):
+            result = self.mark(build(result), start)
         return result
 
-    def _expr(self):
-        if self.take('let'):
-            rec = self.take('rec')
-            if not rec and self.peek() in ('{', '('):
-                pattern = self.pattern()
-                if not structural_pattern(pattern):
-                    raise DiagramError('let requires a record or pair of bindings; use match for alternatives')
-                self.expect('=')
-                rhs = self.expr()
-                self.expect('in')
-                return 'let_pattern', pattern, rhs, self.expr()
-            bindings = []
-            while True:
-                name = self.name()
-                params = []
-                while self.peek() != '=':
-                    params.append(self.parameter())
-                self.expect('=')
-                bindings.append((name, self.lambdas(params, self.expr())))
-                if not rec or not self.take('and'):
-                    break
+    def _let_head(self):
+        """Parse `let ... in` and return a function that builds the node from its body."""
+        self.expect('let')
+        rec = self.take('rec')
+        if not rec and self.peek() in ('{', '('):
+            pattern = self.pattern()
+            if not structural_pattern(pattern):
+                raise DiagramError('let requires a record or pair of bindings; use match for alternatives')
+            self.expect('=')
+            rhs = self.expr()
             self.expect('in')
-            body = self.expr()
-            if len(bindings) == 1:
-                return 'let', name, bindings[0][1], body, rec
-            if len({n for n, _ in bindings}) != len(bindings):
-                raise DiagramError('duplicate name in recursive group')
-            return 'letrec_group', tuple(bindings), body
+            return lambda body: ('let_pattern', pattern, rhs, body)
+        bindings = []
+        while True:
+            name = self.name()
+            params = []
+            while self.peek() != '=':
+                params.append(self.parameter())
+            self.expect('=')
+            bindings.append((name, self.lambdas(params, self.expr())))
+            if not rec or not self.take('and'):
+                break
+        self.expect('in')
+        if len(bindings) == 1:
+            return lambda body: ('let', name, bindings[0][1], body, rec)
+        if len({n for n, _ in bindings}) != len(bindings):
+            raise DiagramError('duplicate name in recursive group')
+        group = tuple(bindings)
+        return lambda body: ('letrec_group', group, body)
+
+    def _expr(self):
         if self.take('fun'):
             args = [self.parameter()]
             while self.peek() != '->':
@@ -961,70 +1049,355 @@ def match(p, x, env=None):
     return out
 
 
+class Scope:
+    """A persistent lexical environment: one frame of bindings over a parent.
+
+    Extending a scope is O(1) and never copies the enclosing bindings, so calls
+    and closures cost the same however many names are in scope. Chains are
+    flattened every FLATTEN levels to keep lookups short in long let chains.
+    A frame with one binding stores it inline instead of in a dict.
+    """
+    __slots__ = ('key', 'value', 'names', 'parent', 'depth')
+    FLATTEN = 24
+    _MISSING = object()
+    _RAISE = object()
+
+    def __init__(self, names, parent=None):
+        self.key = self.value = None
+        self.names = names
+        self.parent = parent
+        self.depth = 0 if parent is None else parent.depth + 1
+
+    @classmethod
+    def of(cls, env):
+        return env if isinstance(env, Scope) else cls(env if isinstance(env, dict) else dict(env))
+
+    def child(self, names):
+        """Return a scope binding `names` over this one; never mutates self."""
+        if not names:
+            return self
+        if self.depth >= self.FLATTEN:
+            flat = self.flat()
+            flat.update(names)
+            return Scope(flat)
+        if len(names) == 1:
+            scope = Scope(None, self)
+            (scope.key, scope.value), = names.items()
+            return scope
+        return Scope(dict(names), self)
+
+    def bind(self, key, value):
+        """Return a scope with one extra binding."""
+        if self.depth >= self.FLATTEN:
+            flat = self.flat()
+            flat[key] = value
+            return Scope(flat)
+        scope = Scope(None, self)
+        scope.key = key
+        scope.value = value
+        return scope
+
+    def recursive(self, names):
+        """A fresh scope whose bindings are filled in after closures capture it."""
+        if self.depth >= self.FLATTEN:
+            return Scope({**self.flat(), **dict.fromkeys(names)})
+        return Scope(dict.fromkeys(names), self)
+
+    def fill(self, bindings):
+        self.names.update(bindings)
+
+    def lookup(self, key, default=_RAISE):
+        scope = self
+        while scope is not None:
+            names = scope.names
+            if names is None:
+                if scope.key == key:
+                    return scope.value
+            elif key in names:
+                return names[key]
+            scope = scope.parent
+        if default is Scope._RAISE:
+            raise KeyError(key)
+        return default
+
+    def flat(self):
+        frames = []
+        scope = self
+        while scope is not None:
+            frames.append(scope)
+            scope = scope.parent
+        result = {}
+        for scope in reversed(frames):
+            if scope.names is None:
+                result[scope.key] = scope.value
+            else:
+                result.update(scope.names)
+        return result
+
+    # Read-only mapping protocol, for lookup_path, match and host callers.
+    def __getitem__(self, key):
+        return self.lookup(key)
+
+    def __contains__(self, key):
+        return self.lookup(key, Scope._MISSING) is not Scope._MISSING
+
+    def get(self, key, default=None):
+        return self.lookup(key, default)
+
+    def keys(self):
+        return self.flat().keys()
+
+    def __iter__(self):
+        return iter(self.flat())
+
+    def __len__(self):
+        return len(self.flat())
+
+    def items(self):
+        return self.flat().items()
+
+
+def extend(env, names):
+    """Bind `names` over a closure environment without copying it."""
+    return Scope.of(env).child(names)
+
+
+def check_fuel(fuel):
+    """Fuel is opt-in: None runs without a step bound."""
+    if fuel is not None and (type(fuel) is not int or fuel < 1):
+        raise DiagramError('fuel must be a positive integer or omitted')
+    return fuel
+
+
+# Continuation frame kinds for the reference evaluator.
+_IF, _APP_FN, _APP_ARG, _PAIR_L, _PAIR_R, _LIST, _RECORD, _FIELD, _UPDATE_BASE, \
+    _UPDATE, _LETREC, _LET_PATTERN, _LET, _MATCH = range(14)
+
+
 class Evaluator:
-    def __init__(self,fuel): self.fuel=fuel
-    def eval(self,e,env):
-        # Tail positions use this loop. Non-tail recursion still uses host stack.
-        while True:
-            self.fuel-=1
-            if self.fuel<0: raise DiagramError('evaluation fuel exhausted')
-            tag=e[0]
-            if tag=='lit': return e[1]
-            if tag == 'var':
-                value, labels = lookup_path(e[1], env)
-                for label in labels:
-                    value = value.get(label)
-                return value
-            if tag == 'list':
-                items = [self.eval(expr, env) for expr in e[1]]
-                tail = self.eval(e[2], env) if e[2] is not None else EMPTY_LIST
-                for value in reversed(items):
-                    tail = Cons(value, tail)
-                return tail
-            if tag == 'record':
-                return Record(tuple((key, self.eval(expr, env)) for key, expr in e[1]))
-            if tag == 'field':
-                return self.eval(e[1], env).get(e[2])
-            if tag == 'update':
-                base = self.eval(e[1], env)
-                return base.updated((key, self.eval(expr, env)) for key, expr in e[2])
-            if tag == 'annotate':
-                e = e[1]
-                continue
-            if tag == 'letrec_group':
-                group = {name: self.eval(rhs, env) for name, rhs in e[1]}
-                for fn in group.values():
-                    fn.env.update(group)
-                e, env = e[2], {**env, **group}
-                continue
-            if tag=='pair': return self.eval(e[1],env),self.eval(e[2],env)
-            if tag=='lam': return Closure(e[1],e[2],dict(env))
-            if tag=='app':
-                f=self.eval(e[1],env); x=self.eval(e[2],env)
-                if isinstance(f,Builtin): return f.call(x)
-                if not isinstance(f,Closure): raise DiagramError('not a function')
-                e,env=f.body,{**f.env,f.arg:x}; continue
-            if tag == 'let_pattern':
-                _, pattern, rhs, body = e
-                bindings = match(pattern, self.eval(rhs, env), env)
-                if bindings is None:
-                    raise DiagramError('value does not match let pattern')
-                env, e = {**env, **bindings}, body
-                continue
-            if tag=='let':
-                _,name,rhs,body,rec=e
-                val=self.eval(rhs,env)
-                if rec: val.env[name]=val
-                env={**env,name:val}; e=body; continue
-            if tag=='if': e=e[2] if self.eval(e[1],env) else e[3]; continue
-            if tag=='match':
-                x=self.eval(e[1],env)
-                for p,body in e[2]:
-                    bindings=match(p,x,env)
-                    if bindings is not None: env={**env,**bindings}; e=body; break
-                else: raise DiagramError('non-exhaustive match')
-                continue
-            raise AssertionError(tag)
+    """Reference interpreter for the checked functional tree.
+
+    Control lives in an explicit continuation stack, so non-tail recursion is
+    bounded by memory rather than the Python stack. `fuel=None` is unbounded;
+    a positive integer charges one step each time an expression is entered.
+    """
+
+    def __init__(self, fuel=None):
+        self.fuel = check_fuel(fuel)
+
+    def eval(self, e, env):
+        env = Scope.of(env)
+        fuel = self.fuel
+        stack = []
+        push = stack.append
+        try:
+            while True:
+                # Evaluate expression e in env until it yields a value.
+                if fuel is not None:
+                    fuel -= 1
+                    if fuel < 0:
+                        raise DiagramError('evaluation fuel exhausted')
+                tag = e[0]
+                if tag == 'lit':
+                    value = e[1]
+                elif tag == 'var':
+                    name = e[1]
+                    value = env.lookup(name, Scope._MISSING) if '.' not in name else Scope._MISSING
+                    if value is Scope._MISSING:
+                        value, labels = lookup_path(name, env)
+                        for label in labels:
+                            value = value.get(label)
+                elif tag == 'app':
+                    push((_APP_FN, e[2], env))
+                    e = e[1]
+                    continue
+                elif tag == 'if':
+                    push((_IF, e, env))
+                    e = e[1]
+                    continue
+                elif tag == 'lam':
+                    value = Closure(e[1], e[2], env)
+                elif tag == 'let':
+                    if e[4]:
+                        # `let rec`: the function closes over a scope that will hold itself.
+                        env = env.recursive((e[1],))
+                    push((_LET, e, env))
+                    e = e[2]
+                    continue
+                elif tag == 'match':
+                    push((_MATCH, e, env))
+                    e = e[1]
+                    continue
+                elif tag == 'annotate':
+                    e = e[1]
+                    continue
+                elif tag == 'pair':
+                    push((_PAIR_L, e[2], env))
+                    e = e[1]
+                    continue
+                elif tag == 'list':
+                    items = e[1]
+                    if items:
+                        push((_LIST, e, env, 0, []))
+                        e = items[0]
+                        continue
+                    if e[2] is not None:
+                        push((_LIST, e, env, 0, []))
+                        e = e[2]
+                        continue
+                    value = EMPTY_LIST
+                elif tag == 'record':
+                    fields = e[1]
+                    if fields:
+                        push((_RECORD, e, env, []))
+                        e = fields[0][1]
+                        continue
+                    value = Record(())
+                elif tag == 'field':
+                    push((_FIELD, e[2]))
+                    e = e[1]
+                    continue
+                elif tag == 'update':
+                    push((_UPDATE_BASE, e, env))
+                    e = e[1]
+                    continue
+                elif tag == 'let_pattern':
+                    push((_LET_PATTERN, e, env))
+                    e = e[2]
+                    continue
+                elif tag == 'letrec_group':
+                    group = e[1]
+                    scope = env.recursive([name for name, _ in group])
+                    push((_LETREC, e, scope, []))
+                    e, env = group[0][1], scope
+                    continue
+                else:
+                    raise AssertionError(tag)
+
+                # Deliver the value to pending continuations.
+                while True:
+                    if not stack:
+                        return value
+                    frame = stack.pop()
+                    kind = frame[0]
+                    if kind == _APP_FN:
+                        push((_APP_ARG, value))
+                        e, env = frame[1], frame[2]
+                        break
+                    if kind == _APP_ARG:
+                        f = frame[1]
+                        if isinstance(f, Builtin):
+                            value = f.call(value)
+                            continue
+                        if not isinstance(f, Closure):
+                            raise DiagramError('not a function')
+                        e = f.body
+                        env = Scope.of(f.env).bind(f.arg, value)
+                        break
+                    if kind == _IF:
+                        node, env = frame[1], frame[2]
+                        e = node[2] if value else node[3]
+                        break
+                    if kind == _LET:
+                        node, env = frame[1], frame[2]
+                        if node[4]:
+                            env.fill({node[1]: value})
+                        else:
+                            env = env.bind(node[1], value)
+                        e = node[3]
+                        break
+                    if kind == _MATCH:
+                        node, env = frame[1], frame[2]
+                        for p, body in node[2]:
+                            bindings = match(p, value, env)
+                            if bindings is not None:
+                                env = env.child(bindings)
+                                e = body
+                                break
+                        else:
+                            raise DiagramError('non-exhaustive match')
+                        break
+                    if kind == _PAIR_L:
+                        push((_PAIR_R, value))
+                        e, env = frame[1], frame[2]
+                        break
+                    if kind == _PAIR_R:
+                        value = (frame[1], value)
+                        continue
+                    if kind == _LIST:
+                        node, env, index, items = frame[1], frame[2], frame[3], frame[4]
+                        count = len(node[1])
+                        if index < count:
+                            items.append(value)
+                            index += 1
+                            if index < count:
+                                push((_LIST, node, env, index, items))
+                                e = node[1][index]
+                                break
+                            if node[2] is not None:
+                                push((_LIST, node, env, index + 1, items))
+                                e = node[2]
+                                break
+                            tail = EMPTY_LIST
+                        else:
+                            tail = value
+                        for item in reversed(items):
+                            tail = Cons(item, tail)
+                        value = tail
+                        continue
+                    if kind == _RECORD:
+                        node, env, values = frame[1], frame[2], frame[3]
+                        values.append(value)
+                        fields = node[1]
+                        if len(values) < len(fields):
+                            push(frame)
+                            e = fields[len(values)][1]
+                            break
+                        value = Record(tuple((key, v) for (key, _), v in zip(fields, values)))
+                        continue
+                    if kind == _FIELD:
+                        value = value.get(frame[1])
+                        continue
+                    if kind == _UPDATE_BASE:
+                        node, env = frame[1], frame[2]
+                        if node[2]:
+                            push((_UPDATE, node, env, value, []))
+                            e = node[2][0][1]
+                            break
+                        value = value.updated(())
+                        continue
+                    if kind == _UPDATE:
+                        node, env, base, values = frame[1], frame[2], frame[3], frame[4]
+                        values.append(value)
+                        fields = node[2]
+                        if len(values) < len(fields):
+                            push(frame)
+                            e = fields[len(values)][1]
+                            break
+                        value = base.updated((key, v) for (key, _), v in zip(fields, values))
+                        continue
+                    if kind == _LET_PATTERN:
+                        node, env = frame[1], frame[2]
+                        bindings = match(node[1], value, env)
+                        if bindings is None:
+                            raise DiagramError('value does not match let pattern')
+                        env = env.child(bindings)
+                        e = node[3]
+                        break
+                    if kind == _LETREC:
+                        node, scope, values = frame[1], frame[2], frame[3]
+                        values.append(value)
+                        group = node[1]
+                        if len(values) < len(group):
+                            push(frame)
+                            e, env = group[len(values)][1], scope
+                            break
+                        scope.fill({name: v for (name, _), v in zip(group, values)})
+                        e, env = node[2], scope
+                        break
+                    raise AssertionError(kind)
+        finally:
+            self.fuel = fuel
 
 
 def check(source,diagrams=None):
@@ -1032,11 +1405,9 @@ def check(source,diagrams=None):
     unit = prepare(source, diagrams)
     return unit.type, unit.expr, unit.values
 
-def execute(source,diagrams=None,fuel=100000):
+def execute(source,diagrams=None,fuel=None):
     t,e,vals=check(source,diagrams)
-    if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
-    try: return t,Evaluator(fuel).eval(e,vals)
-    except RecursionError as exc: raise DiagramError('non-tail recursion exceeded host stack') from exc
+    return t,Evaluator(check_fuel(fuel)).eval(e,vals)
 
 def encode(x):
     if isinstance(x,ListValue): return [encode(v) for v in x]

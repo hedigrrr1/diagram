@@ -18,6 +18,19 @@ from modules import evaluate, prepare, with_arguments
 
 
 class NativeLexer(unittest.TestCase):
+    def setUp(self):
+        # The native lexer is opt-in; these tests exercise it explicitly.
+        patcher = patch.dict(os.environ, {'DIAGRAM_LEXER': 'native'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_python_lexer_is_the_default(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('DIAGRAM_LEXER', None)
+            with patch('flow_lexer._helper', side_effect=AssertionError('native lexer used')):
+                self.assertIsNone(scan('fun x -> x'))
+                self.assertEqual(Parser('fun x -> x').ts[:3], ['fun', 'x', '->'])
+
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_cached_native_helper_is_reused_and_rebuilt_if_corrupt(self):
         with tempfile.TemporaryDirectory() as directory, \

@@ -37,7 +37,7 @@ def _build_helper(source, bootstrap, label):
     directory = tempfile.TemporaryDirectory(prefix=f'diagram-{label}-helper-')
     binary = Path(directory.name) / label
     try:
-        result = subprocess.run([compiler, '-std=c11', '-O2', str(bootstrap),
+        result = subprocess.run([compiler, '-std=c11', '-O2', '-pthread', str(bootstrap),
                                  '-o', str(binary)], capture_output=True, text=True,
                                 timeout=60)
         if result.returncode:

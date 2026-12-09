@@ -130,6 +130,11 @@ def snapshot(m):
 
 
 def main(argv=None):
+    from functional import deep
+    return deep(_main)(argv)
+
+
+def _main(argv=None):
     p = argparse.ArgumentParser(description='Execute and transform typed computation diagrams')
     p.add_argument('--version', action='version', version=f'diagram-language {LANGUAGE_VERSION}')
     subs = p.add_subparsers(dest='command', required=True)
@@ -164,7 +169,7 @@ def main(argv=None):
                            help='evaluate directly or compile to the functional stack VM')
         a.add_argument('--import',dest='imports',action='append',nargs=2,default=[],metavar=('FILE','NAME'),help='import a named pure diagram')
         a.add_argument('--plan',dest='plans',action='append',nargs=2,default=[],metavar=('FILE','NAME'),help='import resource-aware diagram code, not a running resource')
-        a.add_argument('--fuel',type=int,default=100000)
+        a.add_argument('--fuel',type=int,default=None,help='bound evaluation steps (default: unbounded)')
     for cmd in ('export','certify','verify','vm','plan','cert-run'):
         a=subs.add_parser(cmd)
         a.add_argument('source'); a.add_argument('name')
@@ -194,7 +199,7 @@ def main(argv=None):
         a=subs.add_parser(cmd,help='check or run a typed flow artifact')
         a.add_argument('source')
         if cmd=='flow-run':
-            a.add_argument('--args',default='[]'); a.add_argument('--fuel',type=int,default=100000)
+            a.add_argument('--args',default='[]'); a.add_argument('--fuel',type=int,default=None,help='bound flow steps (default: unbounded)')
     a=subs.add_parser('flow-native-build',help='build a standalone scalar executable from .df, .cat or flow JSON')
     a.add_argument('source'); a.add_argument('output')
     a.add_argument('--name',help='definition to compile from a .cat source')
@@ -258,7 +263,7 @@ def main(argv=None):
                 a.add_argument('--undo',type=int,required=True)
                 a.add_argument('--proof-out',required=True)
     a=subs.add_parser('debugger',help='interactive branching logical debugger'); a.add_argument('source'); a.add_argument('name'); a.add_argument('--args',default='[]'); a.add_argument('--world',default='{"cells":{},"capacity":0}'); a.add_argument('--vfs')
-    a=subs.add_parser('repl',help='interactive functional frontend'); a.add_argument('--fuel',type=int,default=100000)
+    a=subs.add_parser('repl',help='interactive functional frontend'); a.add_argument('--fuel',type=int,default=None,help='bound evaluation steps (default: unbounded)')
     a=subs.add_parser('format',help='format .df or .cat source while preserving parsed syntax')
     a.add_argument('source')
     format_mode=a.add_mutually_exclusive_group()
@@ -706,6 +711,9 @@ def main(argv=None):
                     result['rerun'] = snapshot(m)
                 show(result)
         return 0
+    except RecursionError:
+        print(source_error(args,DiagramError('program is nested too deeply to compile')), file=sys.stderr)
+        return 1
     except (DiagramError, OSError, ValueError, OverflowError) as e:
         print(source_error(args,e), file=sys.stderr)
         return 1

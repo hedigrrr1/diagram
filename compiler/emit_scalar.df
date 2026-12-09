@@ -67,7 +67,7 @@ let emit op = match op with
   | Const(value,dest) -> "        int64_t " ++ reg(dest) ++ " = " ++ literal(value) ++ ";"
   | Call(target,refs,dest) ->
       let d = to_text(dest) in
-      "        if (depth >= 1024) return 4;\n" ++
+      "        if (diagram_stack_exhausted()) return 4;\n" ++
       "        int64_t ca" ++ d ++ "[ARG_WIDTH] = {0};\n" ++
       assignments(refs, 0, dest) ++
       "        int64_t cr" ++ d ++ "[1] = {0};\n" ++
@@ -76,7 +76,7 @@ let emit op = match op with
       "        int64_t " ++ reg(dest) ++ " = cr" ++ d ++ "[0];"
   | CallMany(target,refs,dest,count) ->
       let d = to_text(dest) in
-      "        if (depth >= 1024) return 4;\n" ++
+      "        if (diagram_stack_exhausted()) return 4;\n" ++
       "        int64_t ca" ++ d ++ "[ARG_WIDTH] = {0};\n" ++
       assignments(refs, 0, dest) ++
       "        int64_t cr" ++ d ++ "[" ++ to_text(if count < 1 then 1 else count) ++ "] = {0};\n" ++

@@ -29,7 +29,7 @@ def reference_operation(op, register):
         return [f'        int64_t {dest} = {_literal(value)};']
     if tag == 'call':
         target, refs = op[1:]
-        rows = ['        if (depth >= 1024) return 4;',
+        rows = ['        if (diagram_stack_exhausted()) return 4;',
                 f'        int64_t ca{register}[ARG_WIDTH] = {{0}};']
         rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
         rows += [f'        int64_t cr{register}[1] = {{0}};',
@@ -39,7 +39,7 @@ def reference_operation(op, register):
         return rows
     if tag == 'call_many':
         target, refs, count = op[1:]
-        rows = ['        if (depth >= 1024) return 4;',
+        rows = ['        if (diagram_stack_exhausted()) return 4;',
                 f'        int64_t ca{register}[ARG_WIDTH] = {{0}};']
         rows += [f'        ca{register}[{i}] = r{ref};' for i, ref in enumerate(refs)]
         rows += [f'        int64_t cr{register}[{max(1, count)}] = {{0}};',
@@ -201,7 +201,7 @@ def build_executable(program, output, compiler=None):
         c_file = Path(directory) / 'flow.c'
         executable = Path(directory) / 'flow'
         c_file.write_text(source, encoding='ascii')
-        command = [compiler or os.environ.get('CC', 'cc'), '-std=c11', '-O2',
+        command = [compiler or os.environ.get('CC', 'cc'), '-std=c11', '-O2', '-pthread',
                    '-Wall', '-Wextra', str(c_file), '-o', str(executable)]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=60)

@@ -11,7 +11,7 @@ import json
 import re
 from core import DiagramError, TYPES
 from syntax import compile_source
-from functional import (Parser, Infer, Scheme, Var, Ty, free, setup, Evaluator,
+from functional import (Parser, Infer, Scheme, Var, Ty, free, setup, Evaluator, deep,
                         Morphism, Plan, KW, pretty, map_children, children, RecordType,
                         NominalName, Constructor, PublicType, arrow)
 
@@ -145,6 +145,7 @@ class Unit:
         return cache[key]
 
 
+@deep
 def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
             module_name='<expression>', revision=None, interfaces=None, check_patterns=False):
     """Type-check without evaluating imported expressions or bindings."""
@@ -268,15 +269,17 @@ def with_arguments(unit, args):
                 catalog=unit.catalog)
 
 
-def evaluate(unit, fuel=100000, *, engine='interpreter'):
-    if type(fuel) is not int or fuel<1: raise DiagramError('fuel must be positive')
+@deep
+def evaluate(unit, fuel=None, *, engine='interpreter'):
+    """Evaluate a checked unit. Fuel is opt-in: None runs without a step bound."""
+    from functional import check_fuel
+    check_fuel(fuel)
     if engine == 'vm':
         from functional_vm import FunctionalVM
         return unit.evaluate(FunctionalVM(fuel), {})
     if engine != 'interpreter':
         raise DiagramError(f'unknown functional engine {engine}')
-    try: return unit.evaluate(Evaluator(fuel),{})
-    except RecursionError as exc: raise DiagramError('non-tail recursion exceeded host stack') from exc
+    return unit.evaluate(Evaluator(fuel),{})
 
 
 class ModuleLoader:

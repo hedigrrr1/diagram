@@ -16,11 +16,14 @@ from modules import prepare
 
 @unittest.skipUnless(shutil.which(os.environ.get('CC', 'cc')), 'C compiler required')
 class StandaloneFlow(unittest.TestCase):
-    def native(self, program, *args):
+    def native(self, program, *args, fuel=None):
         with tempfile.TemporaryDirectory() as directory:
             binary = build_executable(program, Path(directory) / 'diagram-program')
-            return subprocess.run([binary, *map(str, args)], capture_output=True, text=True,
-                                  env={**os.environ, 'PYTHONHOME': '/no-python-runtime'})
+            env = {**os.environ, 'PYTHONHOME': '/no-python-runtime'}
+            env.pop('DIAGRAM_FUEL', None)
+            if fuel is not None:
+                env['DIAGRAM_FUEL'] = str(fuel)
+            return subprocess.run([binary, *map(str, args)], capture_output=True, text=True, env=env)
 
     def test_recursion_branches_and_boolean_output(self):
         sources = (
@@ -60,11 +63,19 @@ class StandaloneFlow(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout), {'values': [8, True]})
 
-    def test_fuel_exhaustion(self):
+    def test_fuel_is_opt_in(self):
         program = compile_unit(prepare('let rec count n = if n <= 0 then 0 else count(n-1) in count'))
         result = self.native(program, 50000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {'values': [0]})
+        result = self.native(program, 50000, fuel=1000)
         self.assertEqual(result.returncode, 3)
         self.assertIn('fuel exhausted', result.stderr)
+        for invalid in ('0', '-5', 'ten', ''):
+            with self.subTest(fuel=invalid):
+                result = self.native(program, 1, fuel=invalid)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn('DIAGRAM_FUEL', result.stderr)
 
 
 if __name__ == '__main__':

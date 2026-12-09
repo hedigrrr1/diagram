@@ -175,10 +175,12 @@ unit, structural records, finite lists and local algebraic data types. See the
 [functional language guide](FUNCTIONAL_LANGUAGE.md) for typed inputs, library
 imports, destructuring and practical examples. Calls use
 `f(x,y)` as shorthand for `f(x)(y)`; `(x,y)` is a pair. `f((x,y))` passes a
-single pair. Tail calls in tail positions use an evaluation loop. Explicit
-`let rec` functions have a fuel budget (`--fuel`). Non-tail recursion still
-uses the Python stack in the reference interpreter. The compiled execution mode
-(`fun --engine vm`) uses explicit call frames. Pattern matching is checked for types and arity but is
+single pair. Evaluation has no step bound unless you pass `--fuel N`. Both the
+reference interpreter and the compiled execution mode (`fun --engine vm`) keep
+non-tail calls on an explicit heap stack, so recursion depth is limited by
+memory rather than the Python stack. Standalone native executables are also
+unbounded unless the `DIAGRAM_FUEL` environment variable is set; their calls
+are limited by a 512 MiB stack budget and fail with `call depth exceeded`. Pattern matching is checked for types and arity but is
 checked for coverage with `fun-check --patterns`. An unhandled case raises a runtime language error.
 
 ```ml

@@ -1,0 +1,178 @@
+"""Ordinary programs must run: no default fuel, deep recursion, large modules."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from core import DiagramError
+from flow_functional import compile_unit
+from flow_native import build_executable
+from functional import Evaluator, Scope, encode, execute
+from functional_vm import FunctionalVM
+from modules import evaluate, prepare, with_arguments
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINES = ('interpreter', 'vm')
+FIB = 'let rec fib n = if n < 2 then n else fib(n - 1) + fib(n - 2) in fib'
+SUM = 'let rec sum n = if n == 0 then 0 else n + sum(n - 1) in sum'
+
+
+def run(source, *args, engine='interpreter', fuel=None):
+    unit = prepare(source)
+    if args:
+        unit = with_arguments(unit, list(args))
+    return encode(evaluate(unit, fuel, engine=engine))
+
+
+class FuelIsOptIn(unittest.TestCase):
+    def test_programs_beyond_the_old_default_run_without_fuel(self):
+        # fib(22) needs about 600,000 steps; the old default was 100,000.
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(run(FIB, 22, engine=engine), 17711)
+
+    def test_explicit_fuel_still_bounds_evaluation(self):
+        for engine in ENGINES:
+            with self.subTest(engine=engine), self.assertRaisesRegex(DiagramError, 'fuel exhausted'):
+                run(FIB, 22, engine=engine, fuel=1000)
+
+    def test_invalid_fuel_is_rejected(self):
+        for fuel in (0, -1, 1.5, '10'):
+            with self.subTest(fuel=fuel), self.assertRaisesRegex(DiagramError, 'fuel must be'):
+                evaluate(prepare('1'), fuel)
+        self.assertEqual(execute('1 + 1')[1], 2)
+
+    def test_cli_runs_without_fuel_flag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'fib.df'
+            source.write_text(FIB + '\n')
+            result = subprocess.run([sys.executable, str(ROOT / 'catlang.py'), 'fun', str(source),
+                                     '--args', '[21]'], capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['value'], 10946)
+
+
+class DeepRecursion(unittest.TestCase):
+    def test_non_tail_recursion_is_bounded_by_memory_not_host_stack(self):
+        # The interpreter previously failed near depth 1,000.
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(run(SUM, 100_000, engine=engine), 5_000_050_000)
+
+    def test_deep_structural_evaluation(self):
+        source = ('let rec build n = if n == 0 then [] else [n, ..build(n - 1)] in '
+                  'let rec total xs = match xs with [] -> 0 | [x, ..rest] -> x + total(rest) end in '
+                  'fun n -> total(build(n))')
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(run(source, 50_000, engine=engine), 1_250_025_000)
+
+
+@unittest.skipUnless(shutil.which(os.environ.get('CC', 'cc')), 'C compiler required')
+class NativeLimits(unittest.TestCase):
+    def native(self, source, *args, fuel=None):
+        with tempfile.TemporaryDirectory() as directory:
+            binary = build_executable(compile_unit(prepare(source)), Path(directory) / 'program')
+            env = {k: v for k, v in os.environ.items() if k != 'DIAGRAM_FUEL'}
+            if fuel is not None:
+                env['DIAGRAM_FUEL'] = str(fuel)
+            return subprocess.run([binary, *map(str, args)], capture_output=True, text=True,
+                                  env=env, timeout=120)
+
+    def test_hundred_million_step_loop(self):
+        loop = 'let rec go i acc = if i == 0 then acc else go(i - 1, acc + i % 7) in fun n -> go(n, 0)'
+        result = self.native(loop, 100_000_000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {'values': [299_999_997]})
+
+    def test_deep_native_recursion_and_clean_overflow(self):
+        # Previously limited to 1,024 nested calls.
+        result = self.native(SUM, 1_000_000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {'values': [500_000_500_000]})
+        result = self.native(SUM, 100_000_000)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn('call depth exceeded', result.stderr)
+
+    def test_native_text_recursion_beyond_old_limit(self):
+        # Text programs were limited to 256 nested calls.
+        source = 'let rec pad n = if n == 0 then "" else "a" ++ pad(n - 1) in fun n -> length(pad(n))'
+        result = self.native(source, 5000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {'values': [5000]})
+
+
+class Scoping(unittest.TestCase):
+    def test_let_rec_does_not_leak_into_the_enclosing_scope(self):
+        source = ('let f x = x + 100 in '
+                  'let g = (let rec f n = if n == 0 then 0 else f(n - 1) in f) in '
+                  '(f(1), g(3))')
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(run(source, engine=engine), [101, 0])
+
+    def test_closures_capture_lexical_bindings(self):
+        source = 'let x = 1 in let f y = x + y in let x = 10 in (f(0), x)'
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(run(source, engine=engine), [1, 10])
+
+    def test_shadowing_across_flattened_scopes(self):
+        depth = Scope.FLATTEN * 5
+        source = 'let x = 0 in ' + 'let x = x + 1 in ' * depth + 'x'
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(run(source, engine=engine), depth)
+
+    def test_mutual_recursion(self):
+        source = ('let rec even n = if n == 0 then true else odd(n - 1) '
+                  'and odd n = if n == 0 then false else even(n - 1) in (even(10001), odd(10001))')
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(run(source, engine=engine), [False, True])
+
+    def test_scope_is_a_read_only_mapping(self):
+        scope = Scope({'a': 1}).bind('b', 2).child({'a': 3})
+        self.assertEqual((scope['a'], scope['b'], scope.get('c', 4)), (3, 2, 4))
+        self.assertEqual(dict(scope.items()), {'a': 3, 'b': 2})
+        self.assertIn('b', scope)
+        self.assertNotIn('c', scope)
+
+    def test_engines_accept_plain_dict_environments(self):
+        unit = prepare('fun x -> x + 1')
+        for engine in (Evaluator(), FunctionalVM()):
+            fn = engine.eval(unit.expr, dict(unit.values))
+            self.assertEqual(Evaluator().eval(('app', ('var', 'f'), ('lit', 4)), {'f': fn}), 5)
+
+
+class LargeModules(unittest.TestCase):
+    def test_ten_thousand_top_level_definitions(self):
+        count = 10_000
+        source = ''.join(f'let d{i} x = x + {i} in\n' for i in range(count)) + f'd{count - 1}(1)\n'
+        unit = prepare(source)
+        for engine in ENGINES:
+            with self.subTest(engine=engine):
+                self.assertEqual(evaluate(unit, engine=engine), count)
+
+    def test_excessive_nesting_is_a_diagnostic(self):
+        source = '(' * 200_000 + '1' + ')' * 200_000
+        with self.assertRaisesRegex(DiagramError, 'nested too deeply'):
+            prepare(source)
+
+    def test_excessive_nesting_from_the_cli_is_not_a_traceback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'deep.df'
+            source.write_text('(' * 200_000 + '1' + ')' * 200_000)
+            result = subprocess.run([sys.executable, str(ROOT / 'catlang.py'), 'fun', str(source)],
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('nested too deeply', result.stderr)
+            self.assertNotIn('Traceback', result.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

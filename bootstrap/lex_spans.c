@@ -1,4 +1,5 @@
 /* Diagram native Text flow: checked UTF-8 scalar execution. */
+#define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
 #include <inttypes.h>
 #include <stddef.h>
@@ -6,9 +7,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <pthread.h>
 #define ARG_WIDTH 12
 #define OUT_WIDTH 1
 static const char *diagram_digest = "71f5758e4f67d484a384a25bcc6ad8e93ec5a15df9b48bce2bc14d6a43d02894";
+#define DIAGRAM_STACK_BYTES ((size_t)512 << 20)
+static uintptr_t diagram_stack_base;
+static size_t diagram_stack_budget;
+static inline int diagram_stack_exhausted(void) {
+  char marker;
+  uintptr_t here = (uintptr_t)&marker;
+  if (!diagram_stack_base) return 0;
+  return (here < diagram_stack_base ? diagram_stack_base - here : here - diagram_stack_base) > diagram_stack_budget;
+}
 
 typedef struct { int64_t n; const unsigned char *s; size_t len; } Value;
 #define DIAGRAM_MAYBE_UNUSED __attribute__((unused))
@@ -200,7 +211,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r0 = args[0];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca1[ARG_WIDTH] = {0};
         ca1[0] = r0;
         Value cr1[1] = {0};
@@ -3701,7 +3712,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r6 = args[6];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca7[ARG_WIDTH] = {0};
         ca7[0] = r6;
         Value cr7[1] = {0};
@@ -3863,7 +3874,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r6 = args[6];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca7[ARG_WIDTH] = {0};
         ca7[0] = r6;
         Value cr7[1] = {0};
@@ -4025,7 +4036,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r6 = args[6];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca7[ARG_WIDTH] = {0};
         ca7[0] = r6;
         Value cr7[1] = {0};
@@ -4837,7 +4848,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         }
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca13[ARG_WIDTH] = {0};
         ca13[0] = r8;
         Value cr13[1] = {0};
@@ -4904,7 +4915,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r13 = {.n=INT64_C(0)};
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca14[ARG_WIDTH] = {0};
         ca14[0] = r4;
         ca14[1] = r12;
@@ -4915,7 +4926,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r14 = cr14[0];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca15[ARG_WIDTH] = {0};
         ca15[0] = r5;
         ca15[1] = r14;
@@ -5134,7 +5145,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca13[ARG_WIDTH] = {0};
         ca13[0] = r4;
         ca13[1] = r12;
@@ -5144,7 +5155,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r13 = cr13[0];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca14[ARG_WIDTH] = {0};
         ca14[0] = r5;
         ca14[1] = r13;
@@ -5243,7 +5254,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca13[ARG_WIDTH] = {0};
         ca13[0] = r4;
         ca13[1] = r12;
@@ -5309,7 +5320,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r10 = args[10];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca11[ARG_WIDTH] = {0};
         ca11[0] = r8;
         Value cr11[1] = {0};
@@ -5403,7 +5414,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r11 = args[11];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca12[ARG_WIDTH] = {0};
         ca12[0] = r5;
         ca12[1] = r11;
@@ -5451,7 +5462,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r13 = {.n=INT64_C(1)};
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca14[ARG_WIDTH] = {0};
         ca14[0] = r4;
         ca14[1] = r12;
@@ -5462,7 +5473,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r14 = cr14[0];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca15[ARG_WIDTH] = {0};
         ca15[0] = r5;
         ca15[1] = r14;
@@ -5500,7 +5511,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r10 = args[10];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca11[ARG_WIDTH] = {0};
         ca11[0] = r8;
         Value cr11[1] = {0};
@@ -5567,7 +5578,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r13 = {.n=INT64_C(2)};
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca14[ARG_WIDTH] = {0};
         ca14[0] = r4;
         ca14[1] = r12;
@@ -5578,7 +5589,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r14 = cr14[0];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca15[ARG_WIDTH] = {0};
         ca15[0] = r5;
         ca15[1] = r14;
@@ -5616,7 +5627,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r10 = args[10];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca11[ARG_WIDTH] = {0};
         ca11[0] = r9;
         ca11[1] = r10;
@@ -5688,7 +5699,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         if (__builtin_add_overflow(r5.n, r13.n, &r14.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca15[ARG_WIDTH] = {0};
         ca15[0] = r5;
         ca15[1] = r14;
@@ -5726,7 +5737,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r10 = args[10];
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca11[ARG_WIDTH] = {0};
         ca11[0] = r8;
         Value cr11[1] = {0};
@@ -5797,7 +5808,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         if (__builtin_add_overflow(r5.n, r13.n, &r14.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
-        if (depth >= 256) return 4;
+        if (diagram_stack_exhausted()) return 4;
         Value ca15[ARG_WIDTH] = {0};
         ca15[0] = r5;
         ca15[1] = r14;
@@ -5860,6 +5871,28 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
     }
   }
 }
+typedef struct { const Value *input; Value *output; uint64_t *fuel; size_t *memory; int status; } DiagramRun;
+static void *diagram_run(void *data) {
+  DiagramRun *run = data;
+  char base;
+  diagram_stack_base = (uintptr_t)&base;
+  run->status = run_block(0, run->input, run->output, run->fuel, 0, run->memory);
+  return NULL;
+}
+static int diagram_start(DiagramRun *run) {
+  pthread_attr_t attr;
+  pthread_t thread;
+  diagram_stack_budget = DIAGRAM_STACK_BYTES - ((size_t)1 << 20);
+  if (!pthread_attr_init(&attr)) {
+    int started = !pthread_attr_setstacksize(&attr, DIAGRAM_STACK_BYTES) &&
+                  !pthread_create(&thread, &attr, diagram_run, run);
+    pthread_attr_destroy(&attr);
+    if (started) { pthread_join(thread, NULL); return run->status; }
+  }
+  diagram_stack_budget = (size_t)4 << 20;
+  diagram_run(run);
+  return run->status;
+}
 int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "--digest") == 0) { puts(diagram_digest); return 0; }
   if (argc != 4) { fputs("wrong argument count\n", stderr); return 2; }
@@ -5882,9 +5915,21 @@ int main(int argc, char **argv) {
   }
   input[2].n = (int64_t)value2;
   Value output[OUT_WIDTH] = {0};
-  uint64_t fuel = 100000;
+  uint64_t fuel = UINT64_MAX;
+  const char *fuel_text = getenv("DIAGRAM_FUEL");
+  if (fuel_text) {
+    char *fuel_end;
+    errno = 0;
+    uintmax_t fuel_value = strtoumax(fuel_text, &fuel_end, 10);
+    if (errno == ERANGE || !fuel_text[0] || *fuel_end || fuel_text[0] == '-' || !fuel_value) {
+      fputs("DIAGRAM_FUEL must be a positive integer\n", stderr);
+      return 2;
+    }
+    fuel = (uint64_t)fuel_value;
+  }
   size_t memory = 16777216;
-  int status = run_block(0, input, output, &fuel, 0, &memory);
+  DiagramRun run = {input, output, &fuel, &memory, 0};
+  int status = diagram_start(&run);
   if (status) {
     const char *errors[] = {"ok", "integer overflow", "invalid block", "fuel exhausted", "call depth exceeded", "integer division by zero", "Text memory limit exhausted", "invalid internal UTF-8 Text"};
     fprintf(stderr, "%s\n", status <= 7 ? errors[status] : "native flow failure");

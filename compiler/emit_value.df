@@ -82,7 +82,7 @@ let emit op = match op with
       "        Value " ++ reg(dest) ++ " = {.s=(const unsigned char*)" ++ bytes ++ ", .len=" ++ to_text(size) ++ "};"
   | Call(target,refs,dest) ->
       let d = to_text(dest) in
-      "        if (depth >= 256) return 4;\n" ++
+      "        if (diagram_stack_exhausted()) return 4;\n" ++
       "        Value ca" ++ d ++ "[ARG_WIDTH] = {0};\n" ++
       assignments(refs, 0, dest) ++
       "        Value cr" ++ d ++ "[1] = {0};\n" ++
@@ -91,7 +91,7 @@ let emit op = match op with
       "        Value " ++ reg(dest) ++ " = cr" ++ d ++ "[0];"
   | CallMany(target,refs,dest,count) ->
       let d = to_text(dest) in
-      "        if (depth >= 256) return 4;\n" ++
+      "        if (diagram_stack_exhausted()) return 4;\n" ++
       "        Value ca" ++ d ++ "[ARG_WIDTH] = {0};\n" ++
       assignments(refs, 0, dest) ++
       "        Value cr" ++ d ++ "[" ++ to_text(if count < 1 then 1 else count) ++ "] = {0};\n" ++

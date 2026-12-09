@@ -238,8 +238,9 @@ class Program:
             raise DiagramError(f'invalid flow JSON: {error}') from error
         return cls.from_data(data)
 
-    def run(self, args, fuel=100000):
-        if type(fuel) is not int or fuel <= 0:
+    def run(self, args, fuel=None):
+        """Run the flow program; fuel is an opt-in step bound (None: unbounded)."""
+        if fuel is not None and (type(fuel) is not int or fuel <= 0):
             raise DiagramError('flow fuel must be a positive integer')
         if type(args) not in (tuple, list) or tuple(VALUE_TYPES.get(type(v)) for v in args) != self.params:
             raise DiagramError('flow arguments do not match entry parameters')
@@ -247,8 +248,9 @@ class Program:
         registers = list(args)
         pc = 0
         callers = []
-        while fuel:
-            fuel -= 1
+        while fuel is None or fuel:
+            if fuel is not None:
+                fuel -= 1
             if pc < len(block.ops):
                 op, *operands = block.ops[pc]
                 pc += 1

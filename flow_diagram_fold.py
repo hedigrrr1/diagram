@@ -75,10 +75,13 @@ def _kernel_function(program, directory, compiler):
     source.write_text(emit_c(program) + '''
 int diagram_fold_kernel(const int64_t *in, int64_t *out) {
   uint64_t fuel = 100000;
+  char base;
+  diagram_stack_base = (uintptr_t)&base;
+  diagram_stack_budget = (size_t)1 << 20;
   return run_block(0, in, out, &fuel, 0);
 }
 ''', encoding='ascii')
-    command = [compiler or os.environ.get('CC', 'cc'), '-std=c11', '-O2', '-fPIC',
+    command = [compiler or os.environ.get('CC', 'cc'), '-std=c11', '-O2', '-pthread', '-fPIC',
                '-dynamiclib' if sys.platform == 'darwin' else '-shared',
                str(source), '-o', str(library)]
     try:
