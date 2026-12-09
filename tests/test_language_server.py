@@ -1087,7 +1087,7 @@ class StdioServeEndToEndTests(unittest.TestCase):
                 write_message(buf, msg)
 
             proc = subprocess.run(
-                ['/opt/homebrew/bin/python3.12', 'catlang.py', 'lsp'],
+                [sys.executable, 'catlang.py', 'lsp'],
                 cwd=ROOT,
                 input=buf.getvalue(),
                 capture_output=True,
