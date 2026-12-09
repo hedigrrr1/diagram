@@ -1,85 +1,250 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="490" viewBox="0 0 880 490" role="img" aria-labelledby="title desc">
-<title id="title">Diagram implementation status</title>
-<desc id="desc">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</desc>
-<rect width="880" height="490" fill="#ffffff"/>
-<text x="40" y="52" font-family="Georgia,Times New Roman,serif" font-size="26" fill="#1a1a1a">Diagram — implementation status</text>
-<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 28 tracked items: 18 done, 4 partial, 6 open</text>
-<rect x="40" y="96" width="12" height="12" fill="#2e6b4a" stroke="#555555" stroke-width="1"/>
-<text x="58" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">done</text>
-<rect x="124" y="96" width="12" height="12" fill="#c8962e" stroke="#555555" stroke-width="1"/>
-<text x="142" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">partial</text>
-<rect x="208" y="96" width="12" height="12" fill="#ffffff" stroke="#555555" stroke-width="1"/>
-<text x="226" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">open</text>
-<text x="40" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555">AREA</text>
-<text x="560" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555">ITEMS</text>
-<text x="380" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="end">DONE</text>
-<text x="456" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="end">PARTIAL</text>
-<text x="522" y="138" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" font-weight="bold" fill="#555555" text-anchor="end">OPEN</text>
-<line x1="40" y1="146" x2="840" y2="146" stroke="#1a1a1a" stroke-width="1"/>
-<text x="40" y="170" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Core language</text>
-<text x="40" y="186" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Functional .df source: syntax, types, evaluation</text>
-<text x="380" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">6</text>
-<text x="456" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
-<text x="522" y="177" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
-<rect x="560" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Syntax, ADTs, records, pattern matching: done</title></rect>
-<rect x="590" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Unbounded evaluation (fuel opt-in, deep non-tail recursion): done</title></rect>
-<rect x="620" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Large modules (10,000 top-level definitions): done</title></rect>
-<rect x="650" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Eq and Ord classes with deriving: done</title></rect>
-<rect x="680" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Compile-time exhaustiveness and redundant-arm checks: done</title></rect>
-<rect x="710" y="160" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>One meaning for Int: done</title></rect>
-<line x1="40" y1="196" x2="840" y2="196" stroke="#d0d0d0" stroke-width="1"/>
-<text x="40" y="216" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Execution engines</text>
-<text x="40" y="232" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Interpreter, functional VM, native flow executables</text>
-<text x="380" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">5</text>
-<text x="456" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
-<text x="522" y="223" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
-<rect x="560" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Reference interpreter with explicit continuation stack: done</title></rect>
-<rect x="590" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Functional stack VM: done</title></rect>
-<rect x="620" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Standalone native Int/Bool/Unit/Text executables: done</title></rect>
-<rect x="650" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Native fuel opt-in and stack-budget call depth: done</title></rect>
-<rect x="680" y="206" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Native Eq/Ord beyond Int, and Int64/Word64: done</title></rect>
-<rect x="710" y="206" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Native lists, closures and garbage collection: open</title></rect>
-<line x1="40" y1="242" x2="840" y2="242" stroke="#d0d0d0" stroke-width="1"/>
-<text x="40" y="262" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Self-hosting compiler</text>
-<text x="40" y="278" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Compiler stages written in Diagram</text>
-<text x="380" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">2</text>
-<text x="456" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
-<text x="522" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">2</text>
-<rect x="560" y="252" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>C emitters (case, scaffold, interface) as native helpers: done</title></rect>
-<rect x="590" y="252" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Native lexer: done</title></rect>
-<rect x="620" y="252" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Parser and type checker in Diagram: open</title></rect>
-<rect x="650" y="252" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Build driver without Python: open</title></rect>
-<line x1="40" y1="288" x2="840" y2="288" stroke="#d0d0d0" stroke-width="1"/>
-<text x="40" y="308" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Tooling</text>
-<text x="40" y="324" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Everyday developer experience</text>
-<text x="380" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">4</text>
-<text x="456" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
-<text x="522" y="315" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
-<rect x="560" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Formatter: done</title></rect>
-<rect x="590" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>REPL and branching debugger: done</title></rect>
-<rect x="620" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Local dependencies and lock file: done</title></rect>
-<rect x="650" y="298" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Language server and editor support: done</title></rect>
-<rect x="680" y="298" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Package registry: open</title></rect>
-<line x1="40" y1="334" x2="840" y2="334" stroke="#d0d0d0" stroke-width="1"/>
-<text x="40" y="354" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Semantics and verification</text>
-<text x="40" y="370" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Specifications and checked evidence</text>
-<text x="380" y="361" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
-<text x="456" y="361" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
-<text x="522" y="361" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
-<rect x="560" y="344" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Finite core specification: done</title></rect>
-<rect x="590" y="344" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Lean proofs of selected finite models: partial</title></rect>
-<rect x="620" y="344" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Refinement from model to implementation: open</title></rect>
-<line x1="40" y1="380" x2="840" y2="380" stroke="#d0d0d0" stroke-width="1"/>
-<text x="40" y="400" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Systems (experimental)</text>
-<text x="40" y="416" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Kernel, VM and distribution research</text>
-<text x="380" y="407" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
-<text x="456" y="407" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">3</text>
-<text x="522" y="407" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
-<rect x="560" y="390" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>RV64 guests under QEMU: partial</title></rect>
-<rect x="590" y="390" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Capability system VM: partial</title></rect>
-<rect x="620" y="390" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Distributed plans over loopback RPC: partial</title></rect>
-<rect x="650" y="390" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Physical hardware run: open</title></rect>
-<line x1="40" y1="426" x2="840" y2="426" stroke="#d0d0d0" stroke-width="1"/>
-<text x="40" y="456" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</text>
-<text x="40" y="472" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Items, evidence and next steps: docs/TRACKER.md. Generated by scripts/render_progress.py.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="567" viewBox="0 0 900 567" role="img" aria-labelledby="title desc">
+  <title id="title">Diagram implementation status (18/28 done, 4 partial, 6 open)</title>
+  <desc id="desc">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</desc>
+  <style>
+    text { font-family: 'Mona Sans', -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
+    .h2 { font-size: 25px; font-weight: 600; fill: #e6edf3; }
+    .h2-stat { font-size: 16px; font-weight: 600; fill: #d2a8ff; font-variant-numeric: tabular-nums; }
+    .h2-sub { font-size: 14px; font-weight: 400; fill: #9198a1; }
+    .badge-txt { font-family: Verdana, 'DejaVu Sans', Geneva, sans-serif; font-size: 11px; fill: #ffffff; }
+    .badge-txt-dark { font-family: Verdana, 'DejaVu Sans', Geneva, sans-serif; font-size: 11px; fill: #0d1117; font-weight: 600; }
+    .g-label { font-size: 11.5px; font-weight: 600; fill: #d1d7e0; }
+    .g-frac { font-size: 11px; fill: #9198a1; font-variant-numeric: tabular-nums; }
+    .legend-txt { font-size: 11.5px; fill: #9198a1; }
+    .r-name { font-size: 13px; font-weight: 600; fill: #e6edf3; }
+    .r-scope { font-size: 11px; fill: #9198a1; }
+    .r-count { font-size: 12px; fill: #9198a1; font-variant-numeric: tabular-nums; }
+    .r-partial { font-size: 12px; fill: #d29922; font-variant-numeric: tabular-nums; }
+    .r-pct { font-size: 13px; font-weight: 600; fill: #e6edf3; font-variant-numeric: tabular-nums; }
+    .callout-txt { font-size: 12.5px; fill: #d1d7e0; }
+    .callout-lead { font-size: 12.5px; font-weight: 600; fill: #d29922; }
+    .foot { font-size: 11px; fill: #9198a1; }
+  </style>
+  <rect width="900" height="567" rx="8" fill="#0d1117"/>
+  <rect x="0.5" y="0.5" width="899" height="566" rx="8" fill="none" stroke="#30363d" stroke-width="1"/>
+
+  <!-- 1. Heading -->
+  <text class="h2" x="36" y="56">Diagram — Tracked Status</text>
+  <text x="864" y="56" text-anchor="end"><tspan class="h2-stat">18/28</tspan><tspan class="h2-sub"> done · 4 partial · 6 open</tspan></text>
+  <line x1="36" y1="67" x2="864" y2="67" stroke="#3d444d" stroke-width="1"/>
+
+  <!-- 2. Badge row -->
+  <clipPath id="bclip0"><rect x="36" y="83" width="153" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#bclip0)">
+    <rect x="36" y="83" width="43" height="20" fill="#555555"/>
+    <rect x="79" y="83" width="110" height="20" fill="#a371f7"/>
+    <text class="badge-txt" x="57.5" y="97" text-anchor="middle">done</text>
+    <text class="badge-txt-dark" x="134.0" y="97" text-anchor="middle">18/28 (64.3%)</text>
+  </g>
+  <clipPath id="bclip1"><rect x="195" y="83" width="91" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#bclip1)">
+    <rect x="195" y="83" width="63" height="20" fill="#555555"/>
+    <rect x="258" y="83" width="28" height="20" fill="#d29922"/>
+    <text class="badge-txt" x="226.5" y="97" text-anchor="middle">partial</text>
+    <text class="badge-txt-dark" x="272.0" y="97" text-anchor="middle">4</text>
+  </g>
+  <clipPath id="bclip2"><rect x="292" y="83" width="71" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#bclip2)">
+    <rect x="292" y="83" width="43" height="20" fill="#555555"/>
+    <rect x="335" y="83" width="28" height="20" fill="#30363d"/>
+    <text class="badge-txt" x="313.5" y="97" text-anchor="middle">open</text>
+    <text class="badge-txt" x="349.0" y="97" text-anchor="middle">6</text>
+  </g>
+  <clipPath id="bclip3"><rect x="369" y="83" width="160" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#bclip3)">
+    <rect x="369" y="83" width="70" height="20" fill="#555555"/>
+    <rect x="439" y="83" width="90" height="20" fill="#3b8a1f"/>
+    <text class="badge-txt" x="404.0" y="97" text-anchor="middle">evidence</text>
+    <text class="badge-txt" x="484.0" y="97" text-anchor="middle">22 verified</text>
+  </g>
+  <clipPath id="bclip4"><rect x="535" y="83" width="173" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#bclip4)">
+    <rect x="535" y="83" width="63" height="20" fill="#555555"/>
+    <rect x="598" y="83" width="110" height="20" fill="#007ec6"/>
+    <text class="badge-txt" x="566.5" y="97" text-anchor="middle">release</text>
+    <text class="badge-txt" x="653.0" y="97" text-anchor="middle">3.10.0-alpha43</text>
+  </g>
+  <clipPath id="bclip5"><rect x="714" y="83" width="146" height="20" rx="3"/></clipPath>
+  <g clip-path="url(#bclip5)">
+    <rect x="714" y="83" width="63" height="20" fill="#555555"/>
+    <rect x="777" y="83" width="83" height="20" fill="#6e40c9"/>
+    <text class="badge-txt" x="745.5" y="97" text-anchor="middle">updated</text>
+    <text class="badge-txt" x="818.5" y="97" text-anchor="middle">2026-12-09</text>
+  </g>
+
+  <!-- 3. Contribution graph and proportional overview card -->
+  <rect x="36" y="119" width="828" height="174" rx="6" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <clipPath id="sclip0"><rect x="58.0" y="137" width="163.7" height="11" rx="3"/></clipPath>
+  <g clip-path="url(#sclip0)">
+    <title>Core language: 6 done, 0 partial, 0 open</title>
+    <rect x="58.0" y="137" width="163.7" height="11" fill="#151b23"/>
+    <rect x="58.0" y="137" width="163.7" height="11" fill="#d2a8ff"/>
+  </g>
+  <rect x="58.5" y="137.5" width="162.7" height="10" rx="3" fill="none" stroke="rgba(240,246,252,0.12)" stroke-width="1"/>
+  <clipPath id="sclip1"><rect x="225.7" y="137" width="163.7" height="11" rx="3"/></clipPath>
+  <g clip-path="url(#sclip1)">
+    <title>Execution engines: 5 done, 0 partial, 1 open</title>
+    <rect x="225.7" y="137" width="163.7" height="11" fill="#151b23"/>
+    <rect x="225.7" y="137" width="136.4" height="11" fill="#d2a8ff"/>
+  </g>
+  <rect x="226.2" y="137.5" width="162.7" height="10" rx="3" fill="none" stroke="rgba(240,246,252,0.12)" stroke-width="1"/>
+  <clipPath id="sclip2"><rect x="393.4" y="137" width="109.1" height="11" rx="3"/></clipPath>
+  <g clip-path="url(#sclip2)">
+    <title>Self-hosting compiler: 2 done, 0 partial, 2 open</title>
+    <rect x="393.4" y="137" width="109.1" height="11" fill="#151b23"/>
+    <rect x="393.4" y="137" width="54.6" height="11" fill="#6e40c9"/>
+  </g>
+  <rect x="393.9" y="137.5" width="108.1" height="10" rx="3" fill="none" stroke="rgba(240,246,252,0.12)" stroke-width="1"/>
+  <clipPath id="sclip3"><rect x="506.6" y="137" width="136.4" height="11" rx="3"/></clipPath>
+  <g clip-path="url(#sclip3)">
+    <title>Tooling: 4 done, 0 partial, 1 open</title>
+    <rect x="506.6" y="137" width="136.4" height="11" fill="#151b23"/>
+    <rect x="506.6" y="137" width="109.1" height="11" fill="#d2a8ff"/>
+  </g>
+  <rect x="507.1" y="137.5" width="135.4" height="10" rx="3" fill="none" stroke="rgba(240,246,252,0.12)" stroke-width="1"/>
+  <clipPath id="sclip4"><rect x="647.0" y="137" width="81.9" height="11" rx="3"/></clipPath>
+  <g clip-path="url(#sclip4)">
+    <title>Semantics and verification: 1 done, 1 partial, 1 open</title>
+    <rect x="647.0" y="137" width="81.9" height="11" fill="#151b23"/>
+    <rect x="647.0" y="137" width="27.3" height="11" fill="#3c1e70"/>
+    <rect x="674.3" y="137" width="27.3" height="11" fill="#d29922"/>
+  </g>
+  <rect x="647.5" y="137.5" width="80.9" height="10" rx="3" fill="none" stroke="rgba(240,246,252,0.12)" stroke-width="1"/>
+  <clipPath id="sclip5"><rect x="732.9" y="137" width="109.1" height="11" rx="3"/></clipPath>
+  <g clip-path="url(#sclip5)">
+    <title>Systems (experimental): 0 done, 3 partial, 1 open</title>
+    <rect x="732.9" y="137" width="109.1" height="11" fill="#151b23"/>
+    <rect x="732.9" y="137" width="81.9" height="11" fill="#d29922"/>
+  </g>
+  <rect x="733.4" y="137.5" width="108.1" height="10" rx="3" fill="none" stroke="rgba(240,246,252,0.12)" stroke-width="1"/>
+  <text class="g-label" x="58.0" y="179">Core</text>
+  <text class="g-frac" x="140.0" y="179" text-anchor="end">6/6</text>
+  <rect x="58.0" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Syntax, ADTs, records, pattern matching: done (tests/test_v3.py)</title></rect>
+  <rect x="58.0" y="221.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Unbounded evaluation (fuel opt-in, deep non-tail recursion): done (tests/test_fundamentals.py)</title></rect>
+  <rect x="87.0" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Large modules (10,000 top-level definitions): done (tests/test_fundamentals.py)</title></rect>
+  <rect x="87.0" y="221.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Eq and Ord classes with deriving: done (tests/test_equality.py)</title></rect>
+  <rect x="116.0" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Compile-time exhaustiveness and redundant-arm checks: done (tests/test_fundamentals.py)</title></rect>
+  <rect x="116.0" y="221.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>One meaning for Int: done (tests/test_equality.py)</title></rect>
+  <text class="g-label" x="195.6" y="179">Engines</text>
+  <text class="g-frac" x="277.6" y="179" text-anchor="end">5/6</text>
+  <rect x="195.6" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Reference interpreter with explicit continuation stack: done (tests/test_fundamentals.py)</title></rect>
+  <rect x="195.6" y="221.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Functional stack VM: done (tests/test_functional_vm.py)</title></rect>
+  <rect x="224.6" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Standalone native Int/Bool/Unit/Text executables: done (tests/test_flow_native.py)</title></rect>
+  <rect x="224.6" y="221.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Native fuel opt-in and stack-budget call depth: done (tests/test_fundamentals.py)</title></rect>
+  <rect x="253.6" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Native Eq/Ord beyond Int, and Int64/Word64: done (tests/test_flow_native_eq_ord.py)</title></rect>
+  <rect x="254.1" y="221.5" width="23" height="23" rx="4" fill="#151b23" stroke="rgba(240,246,252,0.12)" stroke-width="1"><title>Native lists, closures and garbage collection: open</title></rect>
+  <text class="g-label" x="333.2" y="179">Self-host</text>
+  <text class="g-frac" x="422.2" y="179" text-anchor="end">2/4</text>
+  <rect x="333.2" y="192.0" width="24" height="24" rx="4" fill="#6e40c9"><title>C emitters (case, scaffold, interface) as native helpers: done (tests/test_flow_diagram_scaffold.py)</title></rect>
+  <rect x="333.2" y="221.0" width="24" height="24" rx="4" fill="#6e40c9"><title>Native lexer: done (tests/test_flow_lexer.py)</title></rect>
+  <rect x="362.7" y="192.5" width="23" height="23" rx="4" fill="#151b23" stroke="rgba(240,246,252,0.12)" stroke-width="1"><title>Parser and type checker in Diagram: open</title></rect>
+  <rect x="362.7" y="221.5" width="23" height="23" rx="4" fill="#151b23" stroke="rgba(240,246,252,0.12)" stroke-width="1"><title>Build driver without Python: open</title></rect>
+  <text class="g-label" x="477.8" y="179">Tooling</text>
+  <text class="g-frac" x="559.8" y="179" text-anchor="end">4/5</text>
+  <rect x="477.8" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Formatter: done (tests/test_ecosystem.py)</title></rect>
+  <rect x="477.8" y="221.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>REPL and branching debugger: done (tests/test_ecosystem.py)</title></rect>
+  <rect x="506.8" y="192.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Local dependencies and lock file: done (tests/test_ecosystem.py)</title></rect>
+  <rect x="506.8" y="221.0" width="24" height="24" rx="4" fill="#d2a8ff"><title>Language server and editor support: done (tests/test_language_server.py)</title></rect>
+  <rect x="536.3" y="192.5" width="23" height="23" rx="4" fill="#151b23" stroke="rgba(240,246,252,0.12)" stroke-width="1"><title>Package registry: open</title></rect>
+  <text class="g-label" x="615.4" y="179">Semantics</text>
+  <text class="g-frac" x="704.4" y="179" text-anchor="end">1/3</text>
+  <rect x="615.4" y="192.0" width="24" height="24" rx="4" fill="#3c1e70"><title>Finite core specification: done (docs/CORE_SPEC_1_0.md)</title></rect>
+  <rect x="615.4" y="221.0" width="24" height="24" rx="4" fill="#d29922"><title>Lean proofs of selected finite models: partial (proofs/Core.lean)</title></rect>
+  <rect x="644.9" y="192.5" width="23" height="23" rx="4" fill="#151b23" stroke="rgba(240,246,252,0.12)" stroke-width="1"><title>Refinement from model to implementation: open</title></rect>
+  <text class="g-label" x="760.0" y="179">Systems</text>
+  <text class="g-frac" x="842.0" y="179" text-anchor="end">0/4</text>
+  <rect x="760.0" y="192.0" width="24" height="24" rx="4" fill="#d29922"><title>RV64 guests under QEMU: partial (tests/test_rv64_toolchain.py)</title></rect>
+  <rect x="760.0" y="221.0" width="24" height="24" rx="4" fill="#d29922"><title>Capability system VM: partial (tests/test_system_vm.py)</title></rect>
+  <rect x="789.0" y="192.0" width="24" height="24" rx="4" fill="#d29922"><title>Distributed plans over loopback RPC: partial (tests/test_distributed.py)</title></rect>
+  <rect x="789.5" y="221.5" width="23" height="23" rx="4" fill="#151b23" stroke="rgba(240,246,252,0.12)" stroke-width="1"><title>Physical hardware run: open</title></rect>
+  <text class="legend-txt" x="58" y="272">28 tracked items across 6 areas · one square per item</text>
+  <text class="legend-txt" x="842.0" y="272" text-anchor="end">Done</text>
+  <rect x="795.0" y="262.0" width="11" height="11" rx="2" fill="#d2a8ff"/>
+  <rect x="781.0" y="262.0" width="11" height="11" rx="2" fill="#a371f7"/>
+  <rect x="767.0" y="262.0" width="11" height="11" rx="2" fill="#6e40c9"/>
+  <rect x="753.0" y="262.0" width="11" height="11" rx="2" fill="#3c1e70"/>
+  <text class="legend-txt" x="737.0" y="272" text-anchor="end">Partial</text>
+  <rect x="682.0" y="262.0" width="11" height="11" rx="2" fill="#d29922"/>
+  <text class="legend-txt" x="666.0" y="272" text-anchor="end">Open</text>
+  <rect x="619.5" y="262.5" width="10" height="10" rx="2" fill="#151b23" stroke="rgba(240,246,252,0.12)" stroke-width="1"/>
+
+  <!-- 4. Two-column area breakdown -->
+  <rect x="40.0" y="318.0" width="11" height="11" rx="2" fill="#d2a8ff"/>
+  <text class="r-name" x="60.0" y="328">Core language</text>
+  <text class="r-count" x="386.0" y="328" text-anchor="end">6 of 6</text>
+  <text class="r-pct" x="430.0" y="328" text-anchor="end">100%</text>
+  <text class="r-scope" x="60.0" y="345">Functional .df source: syntax, types, evaluation</text>
+  <clipPath id="mclip0"><rect x="358.0" y="339.0" width="72.0" height="5.0" rx="2.5"/></clipPath>
+  <g clip-path="url(#mclip0)">
+    <rect x="358.0" y="339.0" width="72.0" height="5.0" fill="#21262d"/>
+    <rect x="358.0" y="339.0" width="72.0" height="5.0" fill="#d2a8ff"/>
+  </g>
+  <line x1="40.0" y1="355" x2="430.0" y2="355" stroke="#21262d" stroke-width="1"/>
+  <rect x="470.0" y="318.0" width="11" height="11" rx="2" fill="#d2a8ff"/>
+  <text class="r-name" x="490.0" y="328">Execution engines</text>
+  <text class="r-count" x="816.0" y="328" text-anchor="end">5 of 6</text>
+  <text class="r-pct" x="860.0" y="328" text-anchor="end">83%</text>
+  <text class="r-scope" x="490.0" y="345">Interpreter, functional VM, native flow executables</text>
+  <clipPath id="mclip1"><rect x="788.0" y="339.0" width="72.0" height="5.0" rx="2.5"/></clipPath>
+  <g clip-path="url(#mclip1)">
+    <rect x="788.0" y="339.0" width="72.0" height="5.0" fill="#21262d"/>
+    <rect x="788.0" y="339.0" width="60.0" height="5.0" fill="#d2a8ff"/>
+  </g>
+  <line x1="470.0" y1="355" x2="860.0" y2="355" stroke="#21262d" stroke-width="1"/>
+  <rect x="40.0" y="362.0" width="11" height="11" rx="2" fill="#d2a8ff"/>
+  <text class="r-name" x="60.0" y="372">Tooling</text>
+  <text class="r-count" x="386.0" y="372" text-anchor="end">4 of 5</text>
+  <text class="r-pct" x="430.0" y="372" text-anchor="end">80%</text>
+  <text class="r-scope" x="60.0" y="389">Everyday developer experience</text>
+  <clipPath id="mclip2"><rect x="358.0" y="383.0" width="72.0" height="5.0" rx="2.5"/></clipPath>
+  <g clip-path="url(#mclip2)">
+    <rect x="358.0" y="383.0" width="72.0" height="5.0" fill="#21262d"/>
+    <rect x="358.0" y="383.0" width="57.6" height="5.0" fill="#d2a8ff"/>
+  </g>
+  <line x1="40.0" y1="399" x2="430.0" y2="399" stroke="#21262d" stroke-width="1"/>
+  <rect x="470.0" y="362.0" width="11" height="11" rx="2" fill="#6e40c9"/>
+  <text class="r-name" x="490.0" y="372">Self-hosting compiler</text>
+  <text class="r-count" x="816.0" y="372" text-anchor="end">2 of 4</text>
+  <text class="r-pct" x="860.0" y="372" text-anchor="end">50%</text>
+  <text class="r-scope" x="490.0" y="389">Compiler stages written in Diagram</text>
+  <clipPath id="mclip3"><rect x="788.0" y="383.0" width="72.0" height="5.0" rx="2.5"/></clipPath>
+  <g clip-path="url(#mclip3)">
+    <rect x="788.0" y="383.0" width="72.0" height="5.0" fill="#21262d"/>
+    <rect x="788.0" y="383.0" width="36.0" height="5.0" fill="#6e40c9"/>
+  </g>
+  <line x1="470.0" y1="399" x2="860.0" y2="399" stroke="#21262d" stroke-width="1"/>
+  <rect x="40.0" y="406.0" width="11" height="11" rx="2" fill="#3c1e70"/>
+  <text class="r-name" x="60.0" y="416">Semantics and verification</text>
+  <text x="386.0" y="416" text-anchor="end"><tspan class="r-count">1 of 3</tspan><tspan class="r-partial"> · 1 partial</tspan></text>
+  <text class="r-pct" x="430.0" y="416" text-anchor="end">33%</text>
+  <text class="r-scope" x="60.0" y="433">Specifications and checked evidence</text>
+  <clipPath id="mclip4"><rect x="358.0" y="427.0" width="72.0" height="5.0" rx="2.5"/></clipPath>
+  <g clip-path="url(#mclip4)">
+    <rect x="358.0" y="427.0" width="72.0" height="5.0" fill="#21262d"/>
+    <rect x="358.0" y="427.0" width="24.0" height="5.0" fill="#3c1e70"/>
+    <rect x="382.0" y="427.0" width="24.0" height="5.0" fill="#d29922"/>
+  </g>
+  <line x1="40.0" y1="443" x2="430.0" y2="443" stroke="#21262d" stroke-width="1"/>
+  <rect x="470.0" y="406.0" width="11" height="11" rx="2" fill="#d29922"/>
+  <text class="r-name" x="490.0" y="416">Systems (experimental)</text>
+  <text x="816.0" y="416" text-anchor="end"><tspan class="r-count">0 of 4</tspan><tspan class="r-partial"> · 3 partial</tspan></text>
+  <text class="r-pct" x="860.0" y="416" text-anchor="end">0%</text>
+  <text class="r-scope" x="490.0" y="433">Kernel, VM and distribution research</text>
+  <clipPath id="mclip5"><rect x="788.0" y="427.0" width="72.0" height="5.0" rx="2.5"/></clipPath>
+  <g clip-path="url(#mclip5)">
+    <rect x="788.0" y="427.0" width="72.0" height="5.0" fill="#21262d"/>
+    <rect x="788.0" y="427.0" width="54.0" height="5.0" fill="#d29922"/>
+  </g>
+  <line x1="470.0" y1="443" x2="860.0" y2="443" stroke="#21262d" stroke-width="1"/>
+
+  <!-- 5. Open items and scope callout -->
+  <rect x="36" y="461" width="4" height="66" rx="2" fill="#d29922"/>
+  <g transform="translate(54,469)"><path d="M8 1.5 15 14H1z" fill="none" stroke="#d29922" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6v3.5M8 11.6v.4" stroke="#d29922" stroke-width="1.5" stroke-linecap="round"/></g>
+  <text class="callout-txt" x="80" y="480"><tspan class="callout-lead">Open (6):</tspan> Native lists, closures and garbage collection; Parser and type checker in Diagram; Build driver without Python;</text>
+  <text class="callout-txt" x="80" y="498">Package registry; Refinement from model to implementation; Physical hardware run.</text>
+  <text class="callout-txt" x="80" y="516"><tspan class="callout-lead">Scope:</tspan> Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</text>
+
+  <!-- 6. Footer -->
+  <text class="foot" x="36" y="549">Evidence and next steps: docs/TRACKER.md · Interactive view: docs/progress.html</text>
+  <text class="foot" x="864" y="549" text-anchor="end">Generated by scripts/render_progress.py</text>
 </svg>

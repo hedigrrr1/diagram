@@ -4,7 +4,7 @@
 
 Release 3.10.0-alpha43, updated 2026-12-09. Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.
 
-**28 tracked items: 18 done, 4 partial, 6 open.**
+**28 tracked items: 18 done, 4 partial, 6 open.** See [progress.svg](progress.svg) or the interactive [progress.html](progress.html) dashboard.
 
 | Area | Done | Partial | Open |
 |---|---:|---:|---:|
@@ -93,4 +93,4 @@ Change `docs/progress.json`, then run:
 python3.12 scripts/render_progress.py
 ```
 
-An item is `done` only when the evidence column names a test or document that exercises it. The script rejects evidence paths that do not exist, and `--check` fails when the generated files are stale.
+This regenerates `docs/progress.svg`, `docs/progress.html`, and `docs/TRACKER.md`. An item is `done` only when the evidence column names a test or document that exercises it. The script rejects evidence paths that do not exist, and `--check` fails when any generated file is stale.

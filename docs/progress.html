@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagram — Implementation Status</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #30363d;
+    --border-strong: #3d444d;
+    --border-muted: #21262d;
+    --fg: #e6edf3;
+    --fg-muted: #9198a1;
+    --fg-soft: #d1d7e0;
+    --empty: #151b23;
+    --empty-ring: rgba(240,246,252,0.12);
+    --lv0: #3c1e70;
+    --lv1: #6e40c9;
+    --lv2: #a371f7;
+    --lv3: #d2a8ff;
+    --partial: #d29922;
+    --warn: #d29922;
+    --badge-label: #555555;
+    --badge-done: #a371f7;
+    --badge-partial: #d29922;
+    --badge-open: #30363d;
+    --badge-evidence: #3b8a1f;
+    --badge-release: #007ec6;
+    --badge-updated: #6e40c9;
+    --cell: 24px;
+    --cell-gap: 5px;
+    --radius: 6px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'Mona Sans', -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  a { color: inherit; text-decoration: none; }
+  .status {
+    width: 940px;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 32px 24px 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .top-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border-strong);
+  }
+  .top-head h1 { margin: 0; font-size: 26px; font-weight: 600; }
+  .top-stat { font-size: 14px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+  .top-stat strong { font-size: 16px; color: var(--lv3); }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-family: Verdana, 'DejaVu Sans', Geneva, sans-serif;
+    font-size: 11px;
+    line-height: 20px;
+  }
+  .badge { display: inline-flex; border-radius: 3px; overflow: hidden; }
+  .badge span { padding: 0 7px; color: #fff; }
+  .badge .k { background: var(--badge-label); }
+  .badge .v-done { background: var(--badge-done); color: var(--bg); font-weight: 600; }
+  .badge .v-partial { background: var(--badge-partial); color: var(--bg); font-weight: 600; }
+  .badge .v-open { background: var(--badge-open); color: var(--fg); }
+  .badge .v-evidence { background: var(--badge-evidence); }
+  .badge .v-release { background: var(--badge-release); }
+  .badge .v-updated { background: var(--badge-updated); }
+
+  .graph-box {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 22px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .strip {
+    display: flex;
+    gap: 4px;
+    height: 11px;
+  }
+  .strip-group {
+    display: flex;
+    background: var(--empty);
+    border: 1px solid var(--empty-ring);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .strip-seg { display: block; height: 100%; }
+  .graph {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 16px 18px;
+  }
+  .group { display: flex; flex-direction: column; gap: 8px; }
+  .group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .group-label { font-size: 12px; font-weight: 600; color: var(--fg-soft); }
+  .group-label:hover { color: var(--lv3); }
+  .group-frac { font-size: 11px; color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+  .cells {
+    display: grid;
+    grid-template-rows: repeat(2, var(--cell));
+    grid-auto-flow: column;
+    grid-auto-columns: var(--cell);
+    gap: var(--cell-gap);
+  }
+  .cell {
+    display: block;
+    width: var(--cell);
+    height: var(--cell);
+    border-radius: 4px;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+  }
+  .cell:hover { transform: scale(1.1); }
+  .cell.dim { opacity: 0.18; }
+  .cell.empty, .sw.empty, .dot.empty {
+    background: var(--empty);
+    outline: 1px solid var(--empty-ring);
+    outline-offset: -1px;
+  }
+  .lv0 { background: var(--lv0); }
+  .lv1 { background: var(--lv1); }
+  .lv2 { background: var(--lv2); }
+  .lv3 { background: var(--lv3); }
+  .partial { background: var(--partial); }
+
+  .legend-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  .legend { display: flex; align-items: center; gap: 5px; }
+  .legend .sep { width: 8px; }
+  .sw { display: inline-block; width: 11px; height: 11px; border-radius: 2px; }
+
+  .list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 40px;
+    padding: 0 4px;
+  }
+  .area-row {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-muted);
+  }
+  .area-row:hover .name { color: var(--lv3); }
+  .row-top { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+  .dot { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; display: inline-block; }
+  .row-top .name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-top .count { color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .row-top .partial-note { color: var(--partial); }
+  .row-top .pct { width: 38px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .row-sub { display: flex; align-items: center; gap: 12px; padding-left: 20px; }
+  .row-sub .scope {
+    flex: 1;
+    font-size: 11px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .micro-bar {
+    width: 72px;
+    height: 5px;
+    border-radius: 2.5px;
+    background: var(--border-muted);
+    overflow: hidden;
+    display: flex;
+    flex-shrink: 0;
+  }
+  .micro-bar span { display: block; height: 100%; }
+
+  .callout {
+    display: flex;
+    gap: 12px;
+    padding: 10px 16px;
+    border-left: 4px solid var(--warn);
+    color: var(--fg-soft);
+    font-size: 12.5px;
+  }
+  .callout svg { flex-shrink: 0; margin-top: 2px; }
+  .callout strong { color: var(--warn); }
+  .callout p { margin: 0; }
+  .callout p + p { margin-top: 4px; }
+
+  .controls {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-muted);
+  }
+  .controls h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .filter-btn {
+    background: var(--surface);
+    color: var(--fg-soft);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .filter-btn:hover { border-color: var(--lv2); color: var(--fg); }
+  .filter-btn.active { background: var(--lv1); border-color: var(--lv2); color: #fff; font-weight: 600; }
+
+  .details { display: flex; flex-direction: column; gap: 14px; }
+  .area-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .area-card.hidden { display: none; }
+  .area-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 12px 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .area-card-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .area-scope { margin: 2px 0 0 19px; font-size: 12px; color: var(--fg-muted); }
+  .area-tallies { display: flex; gap: 6px; flex-wrap: wrap; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th {
+    text-align: left;
+    padding: 8px 14px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--fg-muted);
+    border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border-muted);
+    vertical-align: top;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.hidden { display: none; }
+  .col-item { font-weight: 500; color: var(--fg); min-width: 210px; }
+  .col-status { white-space: nowrap; }
+  .col-ev { white-space: nowrap; }
+  .col-next { color: var(--fg-muted); }
+  .ev-link code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    color: var(--lv3);
+    background: rgba(163, 113, 247, 0.12);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .ev-link:hover code { background: rgba(163, 113, 247, 0.24); }
+  .muted { color: var(--fg-muted); }
+  .pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill-done { background: rgba(163, 113, 247, 0.20); color: var(--lv3); }
+  .pill-partial { background: rgba(210, 153, 34, 0.20); color: var(--partial); }
+  .pill-open { background: rgba(145, 152, 161, 0.14); color: var(--fg-muted); }
+
+  footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    padding-top: 8px;
+  }
+  footer a { color: var(--lv3); }
+  footer a:hover { text-decoration: underline; }
+
+  @media (max-width: 680px) {
+    .status { padding: 20px 16px 36px; }
+    .list { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<main class="status">
+  <header class="top-head">
+    <h1>Diagram — Tracked Status</h1>
+    <span class="top-stat"><strong>18/28</strong> done · 4 partial · 6 open</span>
+  </header>
+
+  <div class="badges">
+    <span class="badge"><span class="k">done</span><span class="v-done">18/28 (64.3%)</span></span>
+    <span class="badge"><span class="k">partial</span><span class="v-partial">4</span></span>
+    <span class="badge"><span class="k">open</span><span class="v-open">6</span></span>
+    <span class="badge"><span class="k">evidence</span><span class="v-evidence">22 verified</span></span>
+    <span class="badge"><span class="k">release</span><span class="v-release">3.10.0-alpha43</span></span>
+    <span class="badge"><span class="k">updated</span><span class="v-updated">2026-12-09</span></span>
+  </div>
+
+  <section class="graph-box" aria-label="Tracked items per area, one square per item">
+    <div class="strip">
+      <a class="strip-group" href="#core-language" style="flex:6" title="Core language: 6 done, 0 partial, 0 open"><span class="strip-seg lv3" style="width:100.00%"></span></a>
+      <a class="strip-group" href="#execution-engines" style="flex:6" title="Execution engines: 5 done, 0 partial, 1 open"><span class="strip-seg lv3" style="width:83.33%"></span></a>
+      <a class="strip-group" href="#self-hosting-compiler" style="flex:4" title="Self-hosting compiler: 2 done, 0 partial, 2 open"><span class="strip-seg lv1" style="width:50.00%"></span></a>
+      <a class="strip-group" href="#tooling" style="flex:5" title="Tooling: 4 done, 0 partial, 1 open"><span class="strip-seg lv3" style="width:80.00%"></span></a>
+      <a class="strip-group" href="#semantics-and-verification" style="flex:3" title="Semantics and verification: 1 done, 1 partial, 1 open"><span class="strip-seg lv0" style="width:33.33%"></span><span class="strip-seg partial" style="width:33.33%"></span></a>
+      <a class="strip-group" href="#systems-experimental" style="flex:4" title="Systems (experimental): 0 done, 3 partial, 1 open"><span class="strip-seg partial" style="width:75.00%"></span></a>
+    </div>
+    <div class="graph">
+      <div class="group">
+        <div class="group-head"><a class="group-label" href="#core-language">Core</a><span class="group-frac">6/6</span></div>
+        <div class="cells"><a class="cell lv3" href="#core-language" data-status="done" title="Syntax, ADTs, records, pattern matching: done (tests/test_v3.py)" aria-label="Syntax, ADTs, records, pattern matching: done (tests/test_v3.py)"></a><a class="cell lv3" href="#core-language" data-status="done" title="Unbounded evaluation (fuel opt-in, deep non-tail recursion): done (tests/test_fundamentals.py)" aria-label="Unbounded evaluation (fuel opt-in, deep non-tail recursion): done (tests/test_fundamentals.py)"></a><a class="cell lv3" href="#core-language" data-status="done" title="Large modules (10,000 top-level definitions): done (tests/test_fundamentals.py)" aria-label="Large modules (10,000 top-level definitions): done (tests/test_fundamentals.py)"></a><a class="cell lv3" href="#core-language" data-status="done" title="Eq and Ord classes with deriving: done (tests/test_equality.py)" aria-label="Eq and Ord classes with deriving: done (tests/test_equality.py)"></a><a class="cell lv3" href="#core-language" data-status="done" title="Compile-time exhaustiveness and redundant-arm checks: done (tests/test_fundamentals.py)" aria-label="Compile-time exhaustiveness and redundant-arm checks: done (tests/test_fundamentals.py)"></a><a class="cell lv3" href="#core-language" data-status="done" title="One meaning for Int: done (tests/test_equality.py)" aria-label="One meaning for Int: done (tests/test_equality.py)"></a></div>
+      </div>
+      <div class="group">
+        <div class="group-head"><a class="group-label" href="#execution-engines">Engines</a><span class="group-frac">5/6</span></div>
+        <div class="cells"><a class="cell lv3" href="#execution-engines" data-status="done" title="Reference interpreter with explicit continuation stack: done (tests/test_fundamentals.py)" aria-label="Reference interpreter with explicit continuation stack: done (tests/test_fundamentals.py)"></a><a class="cell lv3" href="#execution-engines" data-status="done" title="Functional stack VM: done (tests/test_functional_vm.py)" aria-label="Functional stack VM: done (tests/test_functional_vm.py)"></a><a class="cell lv3" href="#execution-engines" data-status="done" title="Standalone native Int/Bool/Unit/Text executables: done (tests/test_flow_native.py)" aria-label="Standalone native Int/Bool/Unit/Text executables: done (tests/test_flow_native.py)"></a><a class="cell lv3" href="#execution-engines" data-status="done" title="Native fuel opt-in and stack-budget call depth: done (tests/test_fundamentals.py)" aria-label="Native fuel opt-in and stack-budget call depth: done (tests/test_fundamentals.py)"></a><a class="cell lv3" href="#execution-engines" data-status="done" title="Native Eq/Ord beyond Int, and Int64/Word64: done (tests/test_flow_native_eq_ord.py)" aria-label="Native Eq/Ord beyond Int, and Int64/Word64: done (tests/test_flow_native_eq_ord.py)"></a><a class="cell empty" href="#execution-engines" data-status="open" title="Native lists, closures and garbage collection: open" aria-label="Native lists, closures and garbage collection: open"></a></div>
+      </div>
+      <div class="group">
+        <div class="group-head"><a class="group-label" href="#self-hosting-compiler">Self-host</a><span class="group-frac">2/4</span></div>
+        <div class="cells"><a class="cell lv1" href="#self-hosting-compiler" data-status="done" title="C emitters (case, scaffold, interface) as native helpers: done (tests/test_flow_diagram_scaffold.py)" aria-label="C emitters (case, scaffold, interface) as native helpers: done (tests/test_flow_diagram_scaffold.py)"></a><a class="cell lv1" href="#self-hosting-compiler" data-status="done" title="Native lexer: done (tests/test_flow_lexer.py)" aria-label="Native lexer: done (tests/test_flow_lexer.py)"></a><a class="cell empty" href="#self-hosting-compiler" data-status="open" title="Parser and type checker in Diagram: open" aria-label="Parser and type checker in Diagram: open"></a><a class="cell empty" href="#self-hosting-compiler" data-status="open" title="Build driver without Python: open" aria-label="Build driver without Python: open"></a></div>
+      </div>
+      <div class="group">
+        <div class="group-head"><a class="group-label" href="#tooling">Tooling</a><span class="group-frac">4/5</span></div>
+        <div class="cells"><a class="cell lv3" href="#tooling" data-status="done" title="Formatter: done (tests/test_ecosystem.py)" aria-label="Formatter: done (tests/test_ecosystem.py)"></a><a class="cell lv3" href="#tooling" data-status="done" title="REPL and branching debugger: done (tests/test_ecosystem.py)" aria-label="REPL and branching debugger: done (tests/test_ecosystem.py)"></a><a class="cell lv3" href="#tooling" data-status="done" title="Local dependencies and lock file: done (tests/test_ecosystem.py)" aria-label="Local dependencies and lock file: done (tests/test_ecosystem.py)"></a><a class="cell lv3" href="#tooling" data-status="done" title="Language server and editor support: done (tests/test_language_server.py)" aria-label="Language server and editor support: done (tests/test_language_server.py)"></a><a class="cell empty" href="#tooling" data-status="open" title="Package registry: open" aria-label="Package registry: open"></a></div>
+      </div>
+      <div class="group">
+        <div class="group-head"><a class="group-label" href="#semantics-and-verification">Semantics</a><span class="group-frac">1/3</span></div>
+        <div class="cells"><a class="cell lv0" href="#semantics-and-verification" data-status="done" title="Finite core specification: done (docs/CORE_SPEC_1_0.md)" aria-label="Finite core specification: done (docs/CORE_SPEC_1_0.md)"></a><a class="cell partial" href="#semantics-and-verification" data-status="partial" title="Lean proofs of selected finite models: partial (proofs/Core.lean)" aria-label="Lean proofs of selected finite models: partial (proofs/Core.lean)"></a><a class="cell empty" href="#semantics-and-verification" data-status="open" title="Refinement from model to implementation: open" aria-label="Refinement from model to implementation: open"></a></div>
+      </div>
+      <div class="group">
+        <div class="group-head"><a class="group-label" href="#systems-experimental">Systems</a><span class="group-frac">0/4</span></div>
+        <div class="cells"><a class="cell partial" href="#systems-experimental" data-status="partial" title="RV64 guests under QEMU: partial (tests/test_rv64_toolchain.py)" aria-label="RV64 guests under QEMU: partial (tests/test_rv64_toolchain.py)"></a><a class="cell partial" href="#systems-experimental" data-status="partial" title="Capability system VM: partial (tests/test_system_vm.py)" aria-label="Capability system VM: partial (tests/test_system_vm.py)"></a><a class="cell partial" href="#systems-experimental" data-status="partial" title="Distributed plans over loopback RPC: partial (tests/test_distributed.py)" aria-label="Distributed plans over loopback RPC: partial (tests/test_distributed.py)"></a><a class="cell empty" href="#systems-experimental" data-status="open" title="Physical hardware run: open" aria-label="Physical hardware run: open"></a></div>
+      </div>
+    </div>
+    <div class="legend-row">
+      <span>28 tracked items across 6 areas · click any square or area to jump to details</span>
+      <div class="legend">
+        <span class="sw empty"></span> Open
+        <span class="sep"></span>
+        <span class="sw partial"></span> Partial
+        <span class="sep"></span>
+        <span class="sw lv0"></span><span class="sw lv1"></span><span class="sw lv2"></span><span class="sw lv3"></span> Done
+      </div>
+    </div>
+  </section>
+
+  <section class="list" aria-label="Per-area completion summary">
+    <a class="area-row" href="#core-language">
+      <div class="row-top">
+        <span class="dot lv3"></span>
+        <span class="name">Core language</span>
+        <span class="count">6 of 6</span>
+        <span class="pct">100%</span>
+      </div>
+      <div class="row-sub">
+        <span class="scope">Functional .df source: syntax, types, evaluation</span>
+        <span class="micro-bar"><span class="lv3" style="width:100.00%"></span></span>
+      </div>
+    </a>
+    <a class="area-row" href="#execution-engines">
+      <div class="row-top">
+        <span class="dot lv3"></span>
+        <span class="name">Execution engines</span>
+        <span class="count">5 of 6</span>
+        <span class="pct">83%</span>
+      </div>
+      <div class="row-sub">
+        <span class="scope">Interpreter, functional VM, native flow executables</span>
+        <span class="micro-bar"><span class="lv3" style="width:83.33%"></span></span>
+      </div>
+    </a>
+    <a class="area-row" href="#tooling">
+      <div class="row-top">
+        <span class="dot lv3"></span>
+        <span class="name">Tooling</span>
+        <span class="count">4 of 5</span>
+        <span class="pct">80%</span>
+      </div>
+      <div class="row-sub">
+        <span class="scope">Everyday developer experience</span>
+        <span class="micro-bar"><span class="lv3" style="width:80.00%"></span></span>
+      </div>
+    </a>
+    <a class="area-row" href="#self-hosting-compiler">
+      <div class="row-top">
+        <span class="dot lv1"></span>
+        <span class="name">Self-hosting compiler</span>
+        <span class="count">2 of 4</span>
+        <span class="pct">50%</span>
+      </div>
+      <div class="row-sub">
+        <span class="scope">Compiler stages written in Diagram</span>
+        <span class="micro-bar"><span class="lv1" style="width:50.00%"></span></span>
+      </div>
+    </a>
+    <a class="area-row" href="#semantics-and-verification">
+      <div class="row-top">
+        <span class="dot lv0"></span>
+        <span class="name">Semantics and verification</span>
+        <span class="count">1 of 3 <span class="partial-note">· 1 partial</span></span>
+        <span class="pct">33%</span>
+      </div>
+      <div class="row-sub">
+        <span class="scope">Specifications and checked evidence</span>
+        <span class="micro-bar"><span class="lv0" style="width:33.33%"></span><span class="partial" style="width:33.33%"></span></span>
+      </div>
+    </a>
+    <a class="area-row" href="#systems-experimental">
+      <div class="row-top">
+        <span class="dot partial"></span>
+        <span class="name">Systems (experimental)</span>
+        <span class="count">0 of 4 <span class="partial-note">· 3 partial</span></span>
+        <span class="pct">0%</span>
+      </div>
+      <div class="row-sub">
+        <span class="scope">Kernel, VM and distribution research</span>
+        <span class="micro-bar"><span class="partial" style="width:75.00%"></span></span>
+      </div>
+    </a>
+  </section>
+
+  <div class="callout">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14H1z" fill="none" stroke="#d29922" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6v3.5M8 11.6v.4" stroke="#d29922" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <div>
+      <p><strong>Open (6):</strong> Native lists, closures and garbage collection; Parser and type checker in Diagram; Build driver without Python; Package registry; Refinement from model to implementation; Physical hardware run.</p>
+      <p><strong>Scope:</strong> Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</p>
+    </div>
+  </div>
+
+  <div class="controls">
+    <h2>Tracked items &amp; evidence</h2>
+    <div class="filters" role="group" aria-label="Filter items by status">
+      <button type="button" class="filter-btn active" data-filter="all">All (28)</button>
+      <button type="button" class="filter-btn" data-filter="done">Done (18)</button>
+      <button type="button" class="filter-btn" data-filter="partial">Partial (4)</button>
+      <button type="button" class="filter-btn" data-filter="open">Open (6)</button>
+    </div>
+  </div>
+
+  <div class="details">
+    <section class="area-card" id="core-language">
+      <header class="area-card-head">
+        <div>
+          <h3><span class="dot lv3"></span>Core language</h3>
+          <p class="area-scope">Functional .df source: syntax, types, evaluation.</p>
+        </div>
+        <div class="area-tallies"><span class="pill pill-done">6 done</span><span class="pill pill-partial">0 partial</span><span class="pill pill-open">0 open</span></div>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Status</th><th>Evidence</th><th>Next step</th></tr></thead>
+          <tbody>
+          <tr data-status="done">
+            <td class="col-item">Syntax, ADTs, records, pattern matching</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_v3.py"><code>tests/test_v3.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Unbounded evaluation (fuel opt-in, deep non-tail recursion)</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_fundamentals.py"><code>tests/test_fundamentals.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Large modules (10,000 top-level definitions)</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_fundamentals.py"><code>tests/test_fundamentals.py</code></a></td>
+            <td class="col-next">Type checking is still recursive; it runs on a large-stack thread.</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Eq and Ord classes with deriving</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_equality.py"><code>tests/test_equality.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Compile-time exhaustiveness and redundant-arm checks</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_fundamentals.py"><code>tests/test_fundamentals.py</code></a></td>
+            <td class="col-next">fun and fun-check warn with file:line:col; runtime match failures name the match.</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">One meaning for Int</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_equality.py"><code>tests/test_equality.py</code></a></td>
+            <td class="col-next">Int is the integers; Int64 (checked) and Word64 (modular) are explicit types. Native runs the checked 64-bit subset of Int.</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="area-card" id="execution-engines">
+      <header class="area-card-head">
+        <div>
+          <h3><span class="dot lv3"></span>Execution engines</h3>
+          <p class="area-scope">Interpreter, functional VM, native flow executables.</p>
+        </div>
+        <div class="area-tallies"><span class="pill pill-done">5 done</span><span class="pill pill-partial">0 partial</span><span class="pill pill-open">1 open</span></div>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Status</th><th>Evidence</th><th>Next step</th></tr></thead>
+          <tbody>
+          <tr data-status="done">
+            <td class="col-item">Reference interpreter with explicit continuation stack</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_fundamentals.py"><code>tests/test_fundamentals.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Functional stack VM</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_functional_vm.py"><code>tests/test_functional_vm.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Standalone native Int/Bool/Unit/Text executables</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_flow_native.py"><code>tests/test_flow_native.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Native fuel opt-in and stack-budget call depth</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_fundamentals.py"><code>tests/test_fundamentals.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="open">
+            <td class="col-item">Native lists, closures and garbage collection</td>
+            <td class="col-status"><span class="pill pill-open">open</span></td>
+            <td class="col-ev"><span class="muted">—</span></td>
+            <td class="col-next">Multi-release effort; needs a runtime value representation first.</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Native Eq/Ord beyond Int, and Int64/Word64</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_flow_native_eq_ord.py"><code>tests/test_flow_native_eq_ord.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="area-card" id="self-hosting-compiler">
+      <header class="area-card-head">
+        <div>
+          <h3><span class="dot lv1"></span>Self-hosting compiler</h3>
+          <p class="area-scope">Compiler stages written in Diagram.</p>
+        </div>
+        <div class="area-tallies"><span class="pill pill-done">2 done</span><span class="pill pill-partial">0 partial</span><span class="pill pill-open">2 open</span></div>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Status</th><th>Evidence</th><th>Next step</th></tr></thead>
+          <tbody>
+          <tr data-status="done">
+            <td class="col-item">C emitters (case, scaffold, interface) as native helpers</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_flow_diagram_scaffold.py"><code>tests/test_flow_diagram_scaffold.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Native lexer</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_flow_lexer.py"><code>tests/test_flow_lexer.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="open">
+            <td class="col-item">Parser and type checker in Diagram</td>
+            <td class="col-status"><span class="pill pill-open">open</span></td>
+            <td class="col-ev"><span class="muted">—</span></td>
+            <td class="col-next">Depends on structural equality and a faster VM.</td>
+          </tr>
+          <tr data-status="open">
+            <td class="col-item">Build driver without Python</td>
+            <td class="col-status"><span class="pill pill-open">open</span></td>
+            <td class="col-ev"><span class="muted">—</span></td>
+            <td class="col-next">—</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="area-card" id="tooling">
+      <header class="area-card-head">
+        <div>
+          <h3><span class="dot lv3"></span>Tooling</h3>
+          <p class="area-scope">Everyday developer experience.</p>
+        </div>
+        <div class="area-tallies"><span class="pill pill-done">4 done</span><span class="pill pill-partial">0 partial</span><span class="pill pill-open">1 open</span></div>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Status</th><th>Evidence</th><th>Next step</th></tr></thead>
+          <tbody>
+          <tr data-status="done">
+            <td class="col-item">Formatter</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_ecosystem.py"><code>tests/test_ecosystem.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">REPL and branching debugger</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_ecosystem.py"><code>tests/test_ecosystem.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Local dependencies and lock file</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_ecosystem.py"><code>tests/test_ecosystem.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="done">
+            <td class="col-item">Language server and editor support</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_language_server.py"><code>tests/test_language_server.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="open">
+            <td class="col-item">Package registry</td>
+            <td class="col-status"><span class="pill pill-open">open</span></td>
+            <td class="col-ev"><span class="muted">—</span></td>
+            <td class="col-next">—</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="area-card" id="semantics-and-verification">
+      <header class="area-card-head">
+        <div>
+          <h3><span class="dot lv0"></span>Semantics and verification</h3>
+          <p class="area-scope">Specifications and checked evidence.</p>
+        </div>
+        <div class="area-tallies"><span class="pill pill-done">1 done</span><span class="pill pill-partial">1 partial</span><span class="pill pill-open">1 open</span></div>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Status</th><th>Evidence</th><th>Next step</th></tr></thead>
+          <tbody>
+          <tr data-status="done">
+            <td class="col-item">Finite core specification</td>
+            <td class="col-status"><span class="pill pill-done">done</span></td>
+            <td class="col-ev"><a class="ev-link" href="../docs/CORE_SPEC_1_0.md"><code>docs/CORE_SPEC_1_0.md</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="partial">
+            <td class="col-item">Lean proofs of selected finite models</td>
+            <td class="col-status"><span class="pill pill-partial">partial</span></td>
+            <td class="col-ev"><a class="ev-link" href="../proofs/Core.lean"><code>proofs/Core.lean</code></a></td>
+            <td class="col-next">Requires a Lean toolchain to check.</td>
+          </tr>
+          <tr data-status="open">
+            <td class="col-item">Refinement from model to implementation</td>
+            <td class="col-status"><span class="pill pill-open">open</span></td>
+            <td class="col-ev"><span class="muted">—</span></td>
+            <td class="col-next">—</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="area-card" id="systems-experimental">
+      <header class="area-card-head">
+        <div>
+          <h3><span class="dot partial"></span>Systems (experimental)</h3>
+          <p class="area-scope">Kernel, VM and distribution research.</p>
+        </div>
+        <div class="area-tallies"><span class="pill pill-done">0 done</span><span class="pill pill-partial">3 partial</span><span class="pill pill-open">1 open</span></div>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Status</th><th>Evidence</th><th>Next step</th></tr></thead>
+          <tbody>
+          <tr data-status="partial">
+            <td class="col-item">RV64 guests under QEMU</td>
+            <td class="col-status"><span class="pill pill-partial">partial</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_rv64_toolchain.py"><code>tests/test_rv64_toolchain.py</code></a></td>
+            <td class="col-next">Requires QEMU and an RV64 toolchain.</td>
+          </tr>
+          <tr data-status="partial">
+            <td class="col-item">Capability system VM</td>
+            <td class="col-status"><span class="pill pill-partial">partial</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_system_vm.py"><code>tests/test_system_vm.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="partial">
+            <td class="col-item">Distributed plans over loopback RPC</td>
+            <td class="col-status"><span class="pill pill-partial">partial</span></td>
+            <td class="col-ev"><a class="ev-link" href="../tests/test_distributed.py"><code>tests/test_distributed.py</code></a></td>
+            <td class="col-next">—</td>
+          </tr>
+          <tr data-status="open">
+            <td class="col-item">Physical hardware run</td>
+            <td class="col-status"><span class="pill pill-open">open</span></td>
+            <td class="col-ev"><span class="muted">—</span></td>
+            <td class="col-next">—</td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <span>Markdown tracker: <a href="TRACKER.md">docs/TRACKER.md</a> · Source data: <a href="progress.json">docs/progress.json</a></span>
+    <span>Generated by scripts/render_progress.py</span>
+  </footer>
+</main>
+<script>
+  const buttons = document.querySelectorAll('.filter-btn');
+  const cells = document.querySelectorAll('.cell');
+  const cards = document.querySelectorAll('.area-card');
+  function applyFilter(mode) {
+    buttons.forEach(btn => btn.classList.toggle('active', btn.dataset.filter === mode));
+    cells.forEach(cell => cell.classList.toggle('dim', mode !== 'all' && cell.dataset.status !== mode));
+    cards.forEach(card => {
+      let visible = 0;
+      card.querySelectorAll('tbody tr').forEach(tr => {
+        const show = mode === 'all' || tr.dataset.status === mode;
+        tr.classList.toggle('hidden', !show);
+        if (show) visible++;
+      });
+      card.classList.toggle('hidden', visible === 0);
+    });
+  }
+  buttons.forEach(btn => btn.addEventListener('click', () => applyFilter(btn.dataset.filter)));
+</script>
+</body>
+</html>
