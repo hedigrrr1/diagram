@@ -4,22 +4,16 @@
 
 Release 3.10.0-alpha43, updated 2026-12-09. Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.
 
-**28 tracked items: 17 done, 5 partial, 6 open.**
+**28 tracked items: 18 done, 4 partial, 6 open.**
 
 | Area | Done | Partial | Open |
 |---|---:|---:|---:|
 | [Core language](#core-language) | 6 | 0 | 0 |
 | [Execution engines](#execution-engines) | 5 | 0 | 1 |
-| [Self-hosting compiler](#self-hosting-compiler) | 1 | 1 | 2 |
+| [Self-hosting compiler](#self-hosting-compiler) | 2 | 0 | 2 |
 | [Tooling](#tooling) | 4 | 0 | 1 |
 | [Semantics and verification](#semantics-and-verification) | 1 | 1 | 1 |
 | [Systems (experimental)](#systems-experimental) | 0 | 3 | 1 |
-
-## Where to start
-
-Self-contained items with a clear test to write first.
-
-- **Native lexer** (Self-hosting compiler): Opt-in (DIAGRAM_LEXER=native). Quadratic because char_at/codepoint_at rescan UTF-8 from the start, output is built by repeated ++, and native Text memory is never freed. Needs a Text cursor and a non-copying output path in the native runtime.
 
 ## Core language
 
@@ -54,7 +48,7 @@ Compiler stages written in Diagram.
 | Item | Status | Evidence | Next step |
 |---|---|---|---|
 | C emitters (case, scaffold, interface) as native helpers | done | [`tests/test_flow_diagram_scaffold.py`](../tests/test_flow_diagram_scaffold.py) | — |
-| Native lexer | partial | [`tests/test_flow_lexer.py`](../tests/test_flow_lexer.py) | Opt-in (DIAGRAM_LEXER=native). Quadratic because char_at/codepoint_at rescan UTF-8 from the start, output is built by repeated ++, and native Text memory is never freed. Needs a Text cursor and a non-copying output path in the native runtime. |
+| Native lexer | done | [`tests/test_flow_lexer.py`](../tests/test_flow_lexer.py) | — |
 | Parser and type checker in Diagram | open | — | Depends on structural equality and a faster VM. |
 | Build driver without Python | open | — | — |
 

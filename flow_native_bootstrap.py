@@ -71,13 +71,16 @@ def _io_helper():
     return _build_helper(IO_SOURCE, IO_BOOTSTRAP, 'io')
 
 
-def _fragment(helper, label, arguments):
+def _fragment(helper, label, arguments, *, stdin_arg=None, stdin_text=None):
     if helper is None:
         return None
     binary = helper[1]
+    run_kwargs = {'capture_output': True, 'text': True, 'timeout': 30}
+    if stdin_arg is not None:
+        run_kwargs['input'] = stdin_text
+        run_kwargs['env'] = {**os.environ, 'DIAGRAM_STDIN_ARG': str(stdin_arg)}
     try:
-        result = subprocess.run([binary, *map(str, arguments)],
-                                capture_output=True, text=True, timeout=10)
+        result = subprocess.run([binary, *map(str, arguments)], **run_kwargs)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise DiagramError(f'native Diagram {label} helper failed: {error}') from error
     if result.returncode:

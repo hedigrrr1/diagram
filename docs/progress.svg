@@ -3,7 +3,7 @@
 <desc id="desc">Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.</desc>
 <rect width="880" height="490" fill="#ffffff"/>
 <text x="40" y="52" font-family="Georgia,Times New Roman,serif" font-size="26" fill="#1a1a1a">Diagram — implementation status</text>
-<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 28 tracked items: 17 done, 5 partial, 6 open</text>
+<text x="40" y="78" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="13" fill="#555555">Release 3.10.0-alpha43 · updated 2026-12-09 · 28 tracked items: 18 done, 4 partial, 6 open</text>
 <rect x="40" y="96" width="12" height="12" fill="#2e6b4a" stroke="#555555" stroke-width="1"/>
 <text x="58" y="106" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="12" fill="#333333">done</text>
 <rect x="124" y="96" width="12" height="12" fill="#c8962e" stroke="#555555" stroke-width="1"/>
@@ -42,11 +42,11 @@
 <line x1="40" y1="242" x2="840" y2="242" stroke="#d0d0d0" stroke-width="1"/>
 <text x="40" y="262" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" font-weight="bold" fill="#1a1a1a">Self-hosting compiler</text>
 <text x="40" y="278" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="11" fill="#666666">Compiler stages written in Diagram</text>
-<text x="380" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
-<text x="456" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">1</text>
+<text x="380" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">2</text>
+<text x="456" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">0</text>
 <text x="522" y="269" font-family="Helvetica Neue,Helvetica,Arial,sans-serif" font-size="14" fill="#1a1a1a" text-anchor="end">2</text>
 <rect x="560" y="252" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>C emitters (case, scaffold, interface) as native helpers: done</title></rect>
-<rect x="590" y="252" width="26" height="20" fill="#c8962e" stroke="#555555" stroke-width="1"><title>Native lexer: partial</title></rect>
+<rect x="590" y="252" width="26" height="20" fill="#2e6b4a" stroke="#555555" stroke-width="1"><title>Native lexer: done</title></rect>
 <rect x="620" y="252" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Parser and type checker in Diagram: open</title></rect>
 <rect x="650" y="252" width="26" height="20" fill="#ffffff" stroke="#555555" stroke-width="1"><title>Build driver without Python: open</title></rect>
 <line x1="40" y1="288" x2="840" y2="288" stroke="#d0d0d0" stroke-width="1"/>

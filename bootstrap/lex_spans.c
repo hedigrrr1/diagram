@@ -8,9 +8,9 @@
 #include <string.h>
 #include <errno.h>
 #include <pthread.h>
-#define ARG_WIDTH 12
+#define ARG_WIDTH 11
 #define OUT_WIDTH 1
-static const char *diagram_digest = "71f5758e4f67d484a384a25bcc6ad8e93ec5a15df9b48bce2bc14d6a43d02894";
+static const char *diagram_digest = "ddae10feef7f7c0cfe0ea0959a167725cac0b0fd7504ff356965488776a8b90b";
 #define DIAGRAM_STACK_BYTES ((size_t)512 << 20)
 static uintptr_t diagram_stack_base;
 static size_t diagram_stack_budget;
@@ -21,16 +21,46 @@ static inline int diagram_stack_exhausted(void) {
   return (here < diagram_stack_base ? diagram_stack_base - here : here - diagram_stack_base) > diagram_stack_budget;
 }
 
-typedef struct { int64_t n; const unsigned char *s; size_t len; } Value;
+#define DIAGRAM_TEXT_LIMIT ((size_t)16 * 1024 * 1024)
+typedef struct TextRope TextRope;
+typedef struct { const unsigned char *s; size_t len; const TextRope *rope; } TextRef;
+struct TextRope { TextRef left; TextRef right; };
+typedef struct { int64_t n; const unsigned char *s; size_t len; const TextRope *rope; } Value;
 #define DIAGRAM_MAYBE_UNUSED __attribute__((unused))
 
-static inline DIAGRAM_MAYBE_UNUSED int text_alloc(size_t len, size_t *memory, unsigned char **out) {
-  if (len == SIZE_MAX || len + 1 > *memory) return 6;
-  unsigned char *p = malloc(len + 1);
+static _Thread_local unsigned char *diagram_slab = NULL;
+static _Thread_local size_t diagram_slab_left = 0;
+
+static inline DIAGRAM_MAYBE_UNUSED int text_alloc_raw(size_t size, size_t *memory, void **out) {
+  size_t aligned = (size + 7u) & ~(size_t)7u;
+  if (aligned < size || aligned > *memory) return 6;
+  if (aligned <= 4096) {
+    if (diagram_slab_left < aligned) {
+      unsigned char *block = malloc(65536);
+      if (!block) return 6;
+      diagram_slab = block;
+      diagram_slab_left = 65536;
+    }
+    *out = diagram_slab;
+    diagram_slab += aligned;
+    diagram_slab_left -= aligned;
+    *memory -= aligned;
+    return 0;
+  }
+  void *p = malloc(aligned);
   if (!p) return 6;
-  *memory -= len + 1;
-  p[len] = 0;
+  *memory -= aligned;
   *out = p;
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_alloc(size_t len, size_t *memory, unsigned char **out) {
+  if (len == SIZE_MAX) return 6;
+  void *p = NULL;
+  if (text_alloc_raw(len + 1, memory, &p)) return 6;
+  unsigned char *bytes = p;
+  bytes[len] = 0;
+  *out = bytes;
   return 0;
 }
 
@@ -65,42 +95,169 @@ static inline DIAGRAM_MAYBE_UNUSED int valid_utf8(const unsigned char *s, size_t
   return 1;
 }
 
+static inline DIAGRAM_MAYBE_UNUSED int text_cli_input(const char *arg, int index, Value *out) {
+  const char *stdin_env = getenv("DIAGRAM_STDIN_ARG");
+  if (stdin_env && stdin_env[0] >= '0' && stdin_env[0] <= '9') {
+    char *end;
+    long target = strtol(stdin_env, &end, 10);
+    if (!*end && target == (long)index) {
+      size_t cap = 4096, len = 0;
+      unsigned char *buf = malloc(cap);
+      if (!buf) return 1;
+      for (;;) {
+        if (len == cap) {
+          if (cap >= DIAGRAM_TEXT_LIMIT) {
+            int extra = fgetc(stdin);
+            if (extra != EOF) { free(buf); return 1; }
+            break;
+          }
+          size_t next = cap * 2;
+          if (next > DIAGRAM_TEXT_LIMIT) next = DIAGRAM_TEXT_LIMIT;
+          unsigned char *grown = realloc(buf, next);
+          if (!grown) { free(buf); return 1; }
+          buf = grown;
+          cap = next;
+        }
+        size_t got = fread(buf + len, 1, cap - len, stdin);
+        len += got;
+        if (got == 0) {
+          if (ferror(stdin)) { free(buf); return 1; }
+          break;
+        }
+      }
+      if (!valid_utf8(buf, len)) { free(buf); return 1; }
+      out->s = buf;
+      out->len = len;
+      out->rope = NULL;
+      return 0;
+    }
+  }
+  out->s = (const unsigned char*)arg;
+  out->len = strlen(arg);
+  out->rope = NULL;
+  return !valid_utf8(out->s, out->len);
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_flat(Value input, Value *out, size_t *memory) {
+  if (!input.rope) {
+    *out = input;
+    return 0;
+  }
+  unsigned char *p;
+  if (text_alloc(input.len, memory, &p)) return 6;
+  size_t cap = 64, sp = 0, written = 0;
+  TextRef *stack = malloc(cap * sizeof(TextRef));
+  if (!stack) return 6;
+  TextRef cur = {input.s, input.len, input.rope};
+  for (;;) {
+    while (cur.rope) {
+      if (sp == cap) {
+        size_t next = cap * 2;
+        TextRef *grown = realloc(stack, next * sizeof(TextRef));
+        if (!grown) { free(stack); return 6; }
+        stack = grown;
+        cap = next;
+      }
+      stack[sp++] = cur.rope->right;
+      cur = cur.rope->left;
+    }
+    if (cur.len) {
+      memcpy(p + written, cur.s, cur.len);
+      written += cur.len;
+    }
+    if (!sp) break;
+    cur = stack[--sp];
+  }
+  free(stack);
+  out->s = p;
+  out->len = written;
+  out->rope = NULL;
+  return 0;
+}
+
 static inline DIAGRAM_MAYBE_UNUSED int text_concat(Value a, Value b, Value *out, size_t *memory) {
   if (b.len > SIZE_MAX - a.len) return 6;
   size_t len = a.len + b.len;
-  unsigned char *p;
-  if (text_alloc(len, memory, &p)) return 6;
-  memcpy(p, a.s, a.len);
-  memcpy(p + a.len, b.s, b.len);
-  out->s = p;
+  if (len > DIAGRAM_TEXT_LIMIT) return 6;
+  if (!a.len) { *out = b; return 0; }
+  if (!b.len) { *out = a; return 0; }
+  if (!a.rope && !b.rope && len <= 96) {
+    unsigned char *p;
+    if (text_alloc(len, memory, &p)) return 6;
+    memcpy(p, a.s, a.len);
+    memcpy(p + a.len, b.s, b.len);
+    out->s = p;
+    out->len = len;
+    out->rope = NULL;
+    return 0;
+  }
+  void *raw = NULL;
+  if (text_alloc_raw(sizeof(TextRope), memory, &raw)) return 6;
+  TextRope *node = raw;
+  node->left = (TextRef){a.s, a.len, a.rope};
+  node->right = (TextRef){b.s, b.len, b.rope};
+  out->s = NULL;
   out->len = len;
+  out->rope = node;
   return 0;
 }
 
 static inline DIAGRAM_MAYBE_UNUSED int text_reverse(Value input, Value *out, size_t *memory) {
+  Value flat = {0};
+  if (text_flat(input, &flat, memory)) return 6;
   unsigned char *p;
-  if (text_alloc(input.len, memory, &p)) return 6;
-  size_t end = input.len, at = 0;
+  if (text_alloc(flat.len, memory, &p)) return 6;
+  size_t end = flat.len, at = 0;
   while (end) {
     size_t start = end - 1;
-    while (start && (input.s[start] & 0xC0) == 0x80) --start;
+    while (start && (flat.s[start] & 0xC0) == 0x80) --start;
     size_t width = end - start;
-    memcpy(p + at, input.s + start, width);
+    memcpy(p + at, flat.s + start, width);
     at += width;
     end = start;
   }
   out->s = p;
-  out->len = input.len;
+  out->len = flat.len;
+  out->rope = NULL;
   return 0;
 }
 
 static inline DIAGRAM_MAYBE_UNUSED int text_length(Value input, Value *out) {
   int64_t count = 0;
-  for (size_t i = 0; i < input.len; ++i)
-    if ((input.s[i] & 0xC0) != 0x80) {
-      if (count == INT64_MAX) return 1;
-      ++count;
+  if (!input.rope) {
+    for (size_t i = 0; i < input.len; ++i)
+      if ((input.s[i] & 0xC0) != 0x80) {
+        if (count == INT64_MAX) return 1;
+        ++count;
+      }
+    out->n = count;
+    return 0;
+  }
+  size_t cap = 64, sp = 0;
+  TextRef *stack = malloc(cap * sizeof(TextRef));
+  if (!stack) return 6;
+  TextRef cur = {input.s, input.len, input.rope};
+  for (;;) {
+    while (cur.rope) {
+      if (sp == cap) {
+        size_t next = cap * 2;
+        TextRef *grown = realloc(stack, next * sizeof(TextRef));
+        if (!grown) { free(stack); return 6; }
+        stack = grown;
+        cap = next;
+      }
+      stack[sp++] = cur.rope->right;
+      cur = cur.rope->left;
     }
+    for (size_t i = 0; i < cur.len; ++i)
+      if ((cur.s[i] & 0xC0) != 0x80) {
+        if (count == INT64_MAX) { free(stack); return 1; }
+        ++count;
+      }
+    if (!sp) break;
+    cur = stack[--sp];
+  }
+  free(stack);
   out->n = count;
   return 0;
 }
@@ -114,14 +271,108 @@ static inline DIAGRAM_MAYBE_UNUSED int text_from_int(Value input, Value *out, si
   memcpy(p, buffer, (size_t)written);
   out->s = p;
   out->len = (size_t)written;
+  out->rope = NULL;
   return 0;
 }
 
-static inline DIAGRAM_MAYBE_UNUSED void json_text(Value value) {
+static inline DIAGRAM_MAYBE_UNUSED int text_eq(Value a, Value b, Value *out, size_t *memory) {
+  if (a.len != b.len) { out->n = 0; return 0; }
+  if (!a.len) { out->n = 1; return 0; }
+  Value fa = {0}, fb = {0};
+  if (text_flat(a, &fa, memory)) return 6;
+  if (text_flat(b, &fb, memory)) return 6;
+  out->n = !memcmp(fa.s, fb.s, fa.len);
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_lt(Value a, Value b, Value *out, size_t *memory) {
+  Value fa = {0}, fb = {0};
+  if (text_flat(a, &fa, memory)) return 6;
+  if (text_flat(b, &fb, memory)) return 6;
+  size_t min_len = fa.len < fb.len ? fa.len : fb.len;
+  int cmp = min_len ? memcmp(fa.s, fb.s, min_len) : 0;
+  out->n = cmp < 0 || (cmp == 0 && fa.len < fb.len);
+  return 0;
+}
+
+typedef struct { const unsigned char *s; size_t len; int64_t index; size_t pos; } TextCursor;
+static _Thread_local TextCursor diagram_cursor = {NULL, 0, 0, 0};
+
+static inline DIAGRAM_MAYBE_UNUSED int text_seek(Value flat, int64_t target, size_t *out_pos, int *found) {
+  if (target < 0) { *found = 0; return 0; }
+  size_t pos = 0;
+  int64_t idx = 0;
+  if (diagram_cursor.s == flat.s && diagram_cursor.len == flat.len) {
+    if (target >= diagram_cursor.index) {
+      idx = diagram_cursor.index;
+      pos = diagram_cursor.pos;
+    } else if (diagram_cursor.index - target <= target) {
+      idx = diagram_cursor.index;
+      pos = diagram_cursor.pos;
+      while (idx > target && pos > 0) {
+        --pos;
+        while (pos > 0 && (flat.s[pos] & 0xC0) == 0x80) --pos;
+        --idx;
+      }
+    }
+  }
+  while (pos < flat.len && idx < target) {
+    if (flat.s[pos] < 0x80) { ++pos; ++idx; }
+    else {
+      uint32_t cp;
+      if (!utf8_step(flat.s, flat.len, &pos, &cp)) return 6;
+      ++idx;
+    }
+  }
+  diagram_cursor.s = flat.s;
+  diagram_cursor.len = flat.len;
+  diagram_cursor.index = idx;
+  diagram_cursor.pos = pos;
+  *out_pos = pos;
+  *found = (pos < flat.len && idx == target);
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_char_at(Value input, int64_t index, Value *out, size_t *memory) {
+  out->s = (const unsigned char*)"";
+  out->len = 0;
+  out->rope = NULL;
+  if (index < 0) return 0;
+  Value flat = {0};
+  if (text_flat(input, &flat, memory)) return 6;
+  size_t pos = 0;
+  int found = 0;
+  int status = text_seek(flat, index, &pos, &found);
+  if (status) return status;
+  if (!found) return 0;
+  size_t start = pos;
+  uint32_t cp;
+  if (!utf8_step(flat.s, flat.len, &pos, &cp)) return 6;
+  out->s = flat.s + start;
+  out->len = pos - start;
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_codepoint_at(Value input, int64_t index, Value *out, size_t *memory) {
+  out->n = -1;
+  if (index < 0) return 0;
+  Value flat = {0};
+  if (text_flat(input, &flat, memory)) return 6;
+  size_t pos = 0;
+  int found = 0;
+  int status = text_seek(flat, index, &pos, &found);
+  if (status) return status;
+  if (!found) return 0;
+  uint32_t cp;
+  if (!utf8_step(flat.s, flat.len, &pos, &cp)) return 6;
+  out->n = (int64_t)cp;
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED void json_text_bytes(const unsigned char *s, size_t len) {
   static const char hex[] = "0123456789abcdef";
-  fputc('"', stdout);
-  for (size_t i = 0; i < value.len; ++i) {
-    unsigned c = value.s[i];
+  for (size_t i = 0; i < len; ++i) {
+    unsigned c = s[i];
     if (c == '"' || c == '\\') { fputc('\\', stdout); fputc((int)c, stdout); }
     else if (c < 0x20) {
       fputs("\\u00", stdout);
@@ -129,6 +380,36 @@ static inline DIAGRAM_MAYBE_UNUSED void json_text(Value value) {
       fputc(hex[c & 15], stdout);
     } else fputc((int)c, stdout);
   }
+}
+
+static inline DIAGRAM_MAYBE_UNUSED void json_text(Value value) {
+  fputc('"', stdout);
+  if (!value.rope) {
+    json_text_bytes(value.s, value.len);
+    fputc('"', stdout);
+    return;
+  }
+  size_t cap = 64, sp = 0;
+  TextRef *stack = malloc(cap * sizeof(TextRef));
+  if (!stack) { fputc('"', stdout); return; }
+  TextRef cur = {value.s, value.len, value.rope};
+  for (;;) {
+    while (cur.rope) {
+      if (sp == cap) {
+        size_t next = cap * 2;
+        TextRef *grown = realloc(stack, next * sizeof(TextRef));
+        if (!grown) { free(stack); fputc('"', stdout); return; }
+        stack = grown;
+        cap = next;
+      }
+      stack[sp++] = cur.rope->right;
+      cur = cur.rope->left;
+    }
+    json_text_bytes(cur.s, cur.len);
+    if (!sp) break;
+    cur = stack[--sp];
+  }
+  free(stack);
   fputc('"', stdout);
 }
 static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel, unsigned depth, size_t *memory) {
@@ -143,17 +424,42 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r2 = args[2];
         if (!*fuel) return 3;
         --*fuel;
-        Value r3 = {.s=(const unsigned char*)"", .len=0};
+        Value r3 = {0};
+        int text_status3 = text_length(r0, &r3);
+        if (text_status3) return text_status3;
         if (!*fuel) return 3;
         --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        next[3] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 11;
-        continue;
+        Value r4 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r5 = {.n=r2.n < r4.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r5.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r0;
+          next[4] = r1;
+          next[5] = r2;
+          next[6] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 12;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r0;
+          next[4] = r1;
+          next[5] = r2;
+          next[6] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 13;
+          continue;
+        }
       }
       case 1: {
         Value r0 = args[0];
@@ -170,14 +476,14 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 12;
+          block = 18;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 13;
+          block = 19;
           continue;
         }
       }
@@ -196,14 +502,14 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 23;
+          block = 29;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 24;
+          block = 30;
           continue;
         }
       }
@@ -225,14 +531,14 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 25;
+          block = 31;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 26;
+          block = 32;
           continue;
         }
       }
@@ -251,14 +557,14 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 27;
+          block = 33;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 28;
+          block = 34;
           continue;
         }
       }
@@ -277,14 +583,14 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 65;
+          block = 71;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r0;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 66;
+          block = 72;
           continue;
         }
       }
@@ -293,10 +599,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.s=(const unsigned char*)"\072", .len=1};
+        Value r2 = {.n=INT64_C(58)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r3 = {.n=r0.len == r2.len && (!r0.len || !memcmp(r0.s, r2.s, r0.len))};
+        Value r3 = {.n=r0.n == r2.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r3.n) {
@@ -306,7 +612,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[2] = r0;
           next[3] = r1;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 118;
+          block = 124;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -315,7 +621,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[2] = r0;
           next[3] = r1;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 119;
+          block = 125;
           continue;
         }
       }
@@ -325,20 +631,9 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r2 = args[2];
         if (!*fuel) return 3;
         --*fuel;
-        Value r3 = {.n=-1};
-        if (r1.n >= 0) {
-          size_t char_pos3 = 0;
-          int64_t char_index3 = 0;
-          uint32_t char_cp3;
-          while (char_pos3 < r0.len && char_index3 < r1.n) {
-            if (!utf8_step(r0.s, r0.len, &char_pos3, &char_cp3)) return 6;
-            ++char_index3;
-          }
-          if (char_pos3 < r0.len) {
-            if (!utf8_step(r0.s, r0.len, &char_pos3, &char_cp3)) return 6;
-            r3.n = (int64_t)char_cp3;
-          }
-        }
+        Value r3 = {0};
+        int text_status3 = text_codepoint_at(r0, r1.n, &r3, memory);
+        if (text_status3) return text_status3;
         if (!*fuel) return 3;
         --*fuel;
         Value r4 = {.n=INT64_C(0)};
@@ -357,7 +652,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r2;
           next[6] = r3;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 167;
+          block = 173;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -369,7 +664,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r2;
           next[6] = r3;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 168;
+          block = 174;
           continue;
         }
       }
@@ -378,92 +673,18 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.s=(const unsigned char*)"", .len=0};
-        if (r1.n >= 0) {
-          size_t char_pos2 = 0;
-          int64_t char_index2 = 0;
-          uint32_t char_cp2;
-          while (char_pos2 < r0.len && char_index2 < r1.n) {
-            if (!utf8_step(r0.s, r0.len, &char_pos2, &char_cp2)) return 6;
-            ++char_index2;
-          }
-          if (char_pos2 < r0.len) {
-            size_t char_start2 = char_pos2;
-            if (!utf8_step(r0.s, r0.len, &char_pos2, &char_cp2)) return 6;
-            r2.s = r0.s + char_start2;
-            r2.len = char_pos2 - char_start2;
-          }
-        }
+        Value r2 = {0};
+        int text_status2 = text_codepoint_at(r0, r1.n, &r2, memory);
+        if (text_status2) return text_status2;
         if (!*fuel) return 3;
         --*fuel;
-        Value r3 = {.s=(const unsigned char*)"", .len=0};
+        Value r3 = {.n=INT64_C(0)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.n=r2.len == r3.len && (!r2.len || !memcmp(r2.s, r3.s, r2.len))};
+        Value r4 = {.n=r2.n < r3.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r4.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r0;
-          next[3] = r1;
-          next[4] = r2;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 184;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r0;
-          next[3] = r1;
-          next[4] = r2;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 185;
-          continue;
-        }
-      }
-      case 9: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.s=(const unsigned char*)"", .len=0};
-        if (r1.n >= 0) {
-          size_t char_pos2 = 0;
-          int64_t char_index2 = 0;
-          uint32_t char_cp2;
-          while (char_pos2 < r0.len && char_index2 < r1.n) {
-            if (!utf8_step(r0.s, r0.len, &char_pos2, &char_cp2)) return 6;
-            ++char_index2;
-          }
-          if (char_pos2 < r0.len) {
-            size_t char_start2 = char_pos2;
-            if (!utf8_step(r0.s, r0.len, &char_pos2, &char_cp2)) return 6;
-            r2.s = r0.s + char_start2;
-            r2.len = char_pos2 - char_start2;
-          }
-        }
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.s=(const unsigned char*)"", .len=0};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r4 = {.n=r2.len == r3.len && (!r2.len || !memcmp(r2.s, r3.s, r2.len))};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r4.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r0;
-          next[3] = r1;
-          next[4] = r2;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 189;
-          continue;
-        } else {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
@@ -472,6 +693,54 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[4] = r2;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
           block = 190;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r0;
+          next[3] = r1;
+          next[4] = r2;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 191;
+          continue;
+        }
+      }
+      case 9: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {0};
+        int text_status2 = text_codepoint_at(r0, r1.n, &r2, memory);
+        if (text_status2) return text_status2;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r4 = {.n=r2.n < r3.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r4.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r0;
+          next[3] = r1;
+          next[4] = r2;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 195;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r0;
+          next[3] = r1;
+          next[4] = r2;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 196;
           continue;
         }
       }
@@ -525,15 +794,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {0};
-        int text_status4 = text_length(r0, &r4);
-        if (text_status4) return text_status4;
+        Value r4 = {.n=r1.n >= r3.n};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r1.n == r4.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r5.n) {
+        if (r4.n) {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
@@ -544,7 +808,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[6] = r2;
           next[7] = r3;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 203;
+          block = 209;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -557,25 +821,32 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[6] = r2;
           next[7] = r3;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 204;
+          block = 210;
           continue;
         }
       }
       case 12: {
         Value r0 = args[0];
         Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(90)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n <= r2.n};
+        Value r7 = {.n=INT64_C(1)};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
         next[0] = r0;
         next[1] = r1;
-        next[2] = r3;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        next[5] = r5;
+        next[6] = r6;
+        next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
         block = 14;
         continue;
@@ -583,15 +854,25 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
       case 13: {
         Value r0 = args[0];
         Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(0)};
+        Value r7 = {.n=r5.n > r6.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
         next[0] = r0;
         next[1] = r1;
         next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        next[5] = r5;
+        next[6] = r6;
+        next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
         block = 14;
         continue;
@@ -600,12 +881,22 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
         if (!*fuel) return 3;
         --*fuel;
-        if (r2.n) {
+        if (r7.n) {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
           block = 15;
           continue;
@@ -613,6 +904,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
           block = 16;
           continue;
@@ -621,15 +917,22 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
       case 15: {
         Value r0 = args[0];
         Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(1)};
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
         next[0] = r0;
         next[1] = r1;
         next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        next[5] = r5;
+        next[6] = r6;
+        next[7] = r6;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
         block = 17;
         continue;
@@ -637,58 +940,55 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
       case 16: {
         Value r0 = args[0];
         Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(97)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n >= r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r3.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 18;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 19;
-          continue;
-        }
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        next[5] = r5;
+        next[6] = r6;
+        next[7] = r5;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 17;
+        continue;
       }
       case 17: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
         if (!*fuel) return 3;
         --*fuel;
-        if (r2.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 21;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 22;
-          continue;
-        }
+        Value r8 = {.s=(const unsigned char*)"", .len=0};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r3;
+        next[1] = r4;
+        next[2] = r8;
+        next[3] = r7;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 11;
+        continue;
       }
       case 18: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(122)};
+        Value r2 = {.n=INT64_C(90)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n <= r2.n};
@@ -724,15 +1024,137 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r2 = args[2];
         if (!*fuel) return 3;
         --*fuel;
+        if (r2.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 21;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 22;
+          continue;
+        }
+      }
+      case 21: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
         Value next[ARG_WIDTH] = {0};
         next[0] = r0;
         next[1] = r1;
         next[2] = r2;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 17;
+        block = 23;
         continue;
       }
-      case 21: {
+      case 22: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(97)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n >= r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r3.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 24;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 25;
+          continue;
+        }
+      }
+      case 23: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r2.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 27;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 28;
+          continue;
+        }
+      }
+      case 24: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(122)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n <= r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 26;
+        continue;
+      }
+      case 25: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 26;
+        continue;
+      }
+      case 26: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 23;
+        continue;
+      }
+      case 27: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -743,7 +1165,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r2;
         return 0;
       }
-      case 22: {
+      case 28: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -757,7 +1179,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r3;
         return 0;
       }
-      case 23: {
+      case 29: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -771,7 +1193,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r3;
         return 0;
       }
-      case 24: {
+      case 30: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -782,7 +1204,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r2;
         return 0;
       }
-      case 25: {
+      case 31: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -793,7 +1215,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r2;
         return 0;
       }
-      case 26: {
+      case 32: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -804,134 +1226,12 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         block = 2;
         continue;
       }
-      case 27: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(13)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n <= r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 29;
-        continue;
-      }
-      case 28: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(0)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 29;
-        continue;
-      }
-      case 29: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r2.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 30;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 31;
-          continue;
-        }
-      }
-      case 30: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 32;
-        continue;
-      }
-      case 31: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(28)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n >= r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r3.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 33;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 34;
-          continue;
-        }
-      }
-      case 32: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r2.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 36;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 37;
-          continue;
-        }
-      }
       case 33: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(32)};
+        Value r2 = {.n=INT64_C(13)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n <= r2.n};
@@ -967,13 +1267,21 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r2 = args[2];
         if (!*fuel) return 3;
         --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 32;
-        continue;
+        if (r2.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 36;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 37;
+          continue;
+        }
       }
       case 36: {
         Value r0 = args[0];
@@ -996,27 +1304,13 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(133)};
+        Value r2 = {.n=INT64_C(28)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r3 = {.n=r1.n == r2.n};
+        Value r3 = {.n=r1.n >= r2.n};
         if (!*fuel) return 3;
         --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 38;
-        continue;
-      }
-      case 38: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r2.n) {
+        if (r3.n) {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
@@ -1032,42 +1326,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           continue;
         }
       }
-      case 39: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 41;
-        continue;
-      }
-      case 40: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(160)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n == r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 41;
-        continue;
-      }
-      case 41: {
+      case 38: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -1088,6 +1347,55 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           block = 43;
           continue;
         }
+      }
+      case 39: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(32)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n <= r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 41;
+        continue;
+      }
+      case 40: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 41;
+        continue;
+      }
+      case 41: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 38;
+        continue;
       }
       case 42: {
         Value r0 = args[0];
@@ -1110,7 +1418,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(5760)};
+        Value r2 = {.n=INT64_C(133)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1167,13 +1475,27 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(8192)};
+        Value r2 = {.n=INT64_C(160)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r3 = {.n=r1.n >= r2.n};
+        Value r3 = {.n=r1.n == r2.n};
         if (!*fuel) return 3;
         --*fuel;
-        if (r3.n) {
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 47;
+        continue;
+      }
+      case 47: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r2.n) {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
@@ -1189,7 +1511,42 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           continue;
         }
       }
-      case 47: {
+      case 48: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 50;
+        continue;
+      }
+      case 49: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(5760)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n == r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 50;
+        continue;
+      }
+      case 50: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -1210,55 +1567,6 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           block = 52;
           continue;
         }
-      }
-      case 48: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(8202)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n <= r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 50;
-        continue;
-      }
-      case 49: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(0)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 50;
-        continue;
-      }
-      case 50: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 47;
-        continue;
       }
       case 51: {
         Value r0 = args[0];
@@ -1281,27 +1589,13 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(8232)};
+        Value r2 = {.n=INT64_C(8192)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r3 = {.n=r1.n == r2.n};
+        Value r3 = {.n=r1.n >= r2.n};
         if (!*fuel) return 3;
         --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 53;
-        continue;
-      }
-      case 53: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r2.n) {
+        if (r3.n) {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
@@ -1317,42 +1611,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           continue;
         }
       }
-      case 54: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 56;
-        continue;
-      }
-      case 55: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(8233)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n == r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 56;
-        continue;
-      }
-      case 56: {
+      case 53: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -1373,6 +1632,55 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           block = 58;
           continue;
         }
+      }
+      case 54: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(8202)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n <= r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 56;
+        continue;
+      }
+      case 55: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 56;
+        continue;
+      }
+      case 56: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 53;
+        continue;
       }
       case 57: {
         Value r0 = args[0];
@@ -1395,7 +1703,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(8239)};
+        Value r2 = {.n=INT64_C(8232)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1452,7 +1760,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(8287)};
+        Value r2 = {.n=INT64_C(8233)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1496,10 +1804,124 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r2 = {.n=INT64_C(1)};
         if (!*fuel) return 3;
         --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 65;
+        continue;
+      }
+      case 64: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(8239)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n == r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 65;
+        continue;
+      }
+      case 65: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r2.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 66;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 67;
+          continue;
+        }
+      }
+      case 66: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 68;
+        continue;
+      }
+      case 67: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(8287)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n == r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 68;
+        continue;
+      }
+      case 68: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r2.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 69;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 70;
+          continue;
+        }
+      }
+      case 69: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
         out[0] = r2;
         return 0;
       }
-      case 64: {
+      case 70: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -1512,120 +1934,6 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         --*fuel;
         out[0] = r3;
         return 0;
-      }
-      case 65: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 67;
-        continue;
-      }
-      case 66: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(41)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n == r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 67;
-        continue;
-      }
-      case 67: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r2.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 68;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 69;
-          continue;
-        }
-      }
-      case 68: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 70;
-        continue;
-      }
-      case 69: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r2 = {.n=INT64_C(123)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r3 = {.n=r1.n == r2.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r3;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 70;
-        continue;
-      }
-      case 70: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r2.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 71;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 72;
-          continue;
-        }
       }
       case 71: {
         Value r0 = args[0];
@@ -1648,7 +1956,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(125)};
+        Value r2 = {.n=INT64_C(41)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1705,7 +2013,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(91)};
+        Value r2 = {.n=INT64_C(123)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1762,7 +2070,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(93)};
+        Value r2 = {.n=INT64_C(125)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1819,7 +2127,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(60)};
+        Value r2 = {.n=INT64_C(91)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1876,7 +2184,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(62)};
+        Value r2 = {.n=INT64_C(93)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1933,7 +2241,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(58)};
+        Value r2 = {.n=INT64_C(60)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -1990,7 +2298,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(46)};
+        Value r2 = {.n=INT64_C(62)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2047,7 +2355,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(44)};
+        Value r2 = {.n=INT64_C(58)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2104,7 +2412,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(59)};
+        Value r2 = {.n=INT64_C(46)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2161,7 +2469,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(61)};
+        Value r2 = {.n=INT64_C(44)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2218,7 +2526,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(124)};
+        Value r2 = {.n=INT64_C(59)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2275,7 +2583,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(43)};
+        Value r2 = {.n=INT64_C(61)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2332,7 +2640,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(42)};
+        Value r2 = {.n=INT64_C(124)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2389,7 +2697,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(47)};
+        Value r2 = {.n=INT64_C(43)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2446,7 +2754,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         if (!*fuel) return 3;
         --*fuel;
-        Value r2 = {.n=INT64_C(37)};
+        Value r2 = {.n=INT64_C(42)};
         if (!*fuel) return 3;
         --*fuel;
         Value r3 = {.n=r1.n == r2.n};
@@ -2490,10 +2798,124 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r2 = {.n=INT64_C(1)};
         if (!*fuel) return 3;
         --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 118;
+        continue;
+      }
+      case 117: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(47)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n == r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 118;
+        continue;
+      }
+      case 118: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r2.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 119;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 120;
+          continue;
+        }
+      }
+      case 119: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 121;
+        continue;
+      }
+      case 120: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(37)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r3 = {.n=r1.n == r2.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r3;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 121;
+        continue;
+      }
+      case 121: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r2.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 122;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 123;
+          continue;
+        }
+      }
+      case 122: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r2 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
         out[0] = r2;
         return 0;
       }
-      case 117: {
+      case 123: {
         Value r0 = args[0];
         Value r1 = args[1];
         if (!*fuel) return 3;
@@ -2507,158 +2929,6 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r3;
         return 0;
       }
-      case 118: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\072", .len=1};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r5;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 120;
-        continue;
-      }
-      case 119: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r4 = {.n=INT64_C(0)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r4;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 120;
-        continue;
-      }
-      case 120: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r4.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 121;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 122;
-          continue;
-        }
-      }
-      case 121: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r4 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r4;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 123;
-        continue;
-      }
-      case 122: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\055", .len=1};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r5.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 124;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 125;
-          continue;
-        }
-      }
-      case 123: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r4.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 127;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 128;
-          continue;
-        }
-      }
       case 124: {
         Value r0 = args[0];
         Value r1 = args[1];
@@ -2666,10 +2936,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\076", .len=1};
+        Value r4 = {.n=INT64_C(58)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -2710,15 +2980,25 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r4 = args[4];
         if (!*fuel) return 3;
         --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r4;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 123;
-        continue;
+        if (r4.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 127;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 128;
+          continue;
+        }
       }
       case 127: {
         Value r0 = args[0];
@@ -2747,10 +3027,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\075", .len=1};
+        Value r4 = {.n=INT64_C(45)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
+        Value r5 = {.n=r2.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r5.n) {
@@ -2808,10 +3088,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\075", .len=1};
+        Value r4 = {.n=INT64_C(62)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -2889,10 +3169,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\041", .len=1};
+        Value r4 = {.n=INT64_C(61)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
+        Value r5 = {.n=r2.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r5.n) {
@@ -2950,10 +3230,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\075", .len=1};
+        Value r4 = {.n=INT64_C(61)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -3031,10 +3311,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\074", .len=1};
+        Value r4 = {.n=INT64_C(33)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
+        Value r5 = {.n=r2.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r5.n) {
@@ -3092,10 +3372,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\075", .len=1};
+        Value r4 = {.n=INT64_C(61)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -3173,10 +3453,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\076", .len=1};
+        Value r4 = {.n=INT64_C(60)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
+        Value r5 = {.n=r2.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r5.n) {
@@ -3234,10 +3514,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\075", .len=1};
+        Value r4 = {.n=INT64_C(61)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -3315,10 +3595,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\046", .len=1};
+        Value r4 = {.n=INT64_C(62)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
+        Value r5 = {.n=r2.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r5.n) {
@@ -3376,10 +3656,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\046", .len=1};
+        Value r4 = {.n=INT64_C(61)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -3457,10 +3737,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\174", .len=1};
+        Value r4 = {.n=INT64_C(38)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
+        Value r5 = {.n=r2.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r5.n) {
@@ -3518,10 +3798,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\174", .len=1};
+        Value r4 = {.n=INT64_C(38)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -3582,8 +3862,15 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r4 = {.n=INT64_C(1)};
         if (!*fuel) return 3;
         --*fuel;
-        out[0] = r4;
-        return 0;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 165;
+        continue;
       }
       case 164: {
         Value r0 = args[0];
@@ -3592,10 +3879,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\053", .len=1};
+        Value r4 = {.n=INT64_C(124)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r2.len == r4.len && (!r2.len || !memcmp(r2.s, r4.s, r2.len))};
+        Value r5 = {.n=r2.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r5.n) {
@@ -3605,7 +3892,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[2] = r2;
           next[3] = r3;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 165;
+          block = 166;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -3614,7 +3901,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[2] = r2;
           next[3] = r3;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 166;
+          block = 167;
           continue;
         }
       }
@@ -3623,18 +3910,153 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r1 = args[1];
         Value r2 = args[2];
         Value r3 = args[3];
+        Value r4 = args[4];
         if (!*fuel) return 3;
         --*fuel;
-        Value r4 = {.s=(const unsigned char*)"\053", .len=1};
+        if (r4.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 169;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 170;
+          continue;
+        }
+      }
+      case 166: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.n=r3.len == r4.len && (!r3.len || !memcmp(r3.s, r4.s, r3.len))};
+        Value r4 = {.n=INT64_C(124)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r5 = {.n=r3.n == r4.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r5;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 168;
+        continue;
+      }
+      case 167: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r4 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 168;
+        continue;
+      }
+      case 168: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 165;
+        continue;
+      }
+      case 169: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r4 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        out[0] = r4;
+        return 0;
+      }
+      case 170: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r4 = {.n=INT64_C(43)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r5 = {.n=r2.n == r4.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r5.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 171;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 172;
+          continue;
+        }
+      }
+      case 171: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r4 = {.n=INT64_C(43)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r5 = {.n=r3.n == r4.n};
         if (!*fuel) return 3;
         --*fuel;
         out[0] = r5;
         return 0;
       }
-      case 166: {
+      case 172: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3647,7 +4069,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r4;
         return 0;
       }
-      case 167: {
+      case 173: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3660,7 +4082,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r4;
         return 0;
       }
-      case 168: {
+      case 174: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3686,7 +4108,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 169;
+          block = 175;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -3698,11 +4120,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 170;
+          block = 176;
           continue;
         }
       }
-      case 169: {
+      case 175: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3731,10 +4153,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[6] = r6;
         next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 171;
+        block = 177;
         continue;
       }
-      case 170: {
+      case 176: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3757,10 +4179,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[6] = r6;
         next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 171;
+        block = 177;
         continue;
       }
-      case 171: {
+      case 177: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3781,7 +4203,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 172;
+          block = 178;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -3793,11 +4215,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 173;
+          block = 179;
           continue;
         }
       }
-      case 172: {
+      case 178: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3822,7 +4244,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         block = 7;
         continue;
       }
-      case 173: {
+      case 179: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3848,7 +4270,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 174;
+          block = 180;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -3860,11 +4282,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 175;
+          block = 181;
           continue;
         }
       }
-      case 174: {
+      case 180: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3893,10 +4315,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[6] = r6;
         next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 176;
+        block = 182;
         continue;
       }
-      case 175: {
+      case 181: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3919,10 +4341,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[6] = r6;
         next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 176;
+        block = 182;
         continue;
       }
-      case 176: {
+      case 182: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3943,7 +4365,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 177;
+          block = 183;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -3955,11 +4377,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 178;
+          block = 184;
           continue;
         }
       }
-      case 177: {
+      case 183: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -3984,7 +4406,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         block = 7;
         continue;
       }
-      case 178: {
+      case 184: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4010,7 +4432,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 179;
+          block = 185;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4022,11 +4444,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 180;
+          block = 186;
           continue;
         }
       }
-      case 179: {
+      case 185: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4055,10 +4477,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[6] = r6;
         next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 181;
+        block = 187;
         continue;
       }
-      case 180: {
+      case 186: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4081,10 +4503,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[6] = r6;
         next[7] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 181;
+        block = 187;
         continue;
       }
-      case 181: {
+      case 187: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4105,7 +4527,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 182;
+          block = 188;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4117,11 +4539,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[5] = r5;
           next[6] = r6;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 183;
+          block = 189;
           continue;
         }
       }
-      case 182: {
+      case 188: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4146,7 +4568,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         block = 7;
         continue;
       }
-      case 183: {
+      case 189: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4159,7 +4581,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r4;
         return 0;
       }
-      case 184: {
+      case 190: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4178,10 +4600,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[4] = r4;
         next[5] = r5;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 186;
+        block = 192;
         continue;
       }
-      case 185: {
+      case 191: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4189,10 +4611,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r4 = args[4];
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.s=(const unsigned char*)"\012", .len=1};
+        Value r5 = {.n=INT64_C(10)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r6 = {.n=r4.len == r5.len && (!r4.len || !memcmp(r4.s, r5.s, r4.len))};
+        Value r6 = {.n=r4.n == r5.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -4203,10 +4625,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[4] = r4;
         next[5] = r6;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 186;
+        block = 192;
         continue;
       }
-      case 186: {
+      case 192: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4223,7 +4645,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 187;
+          block = 193;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4233,11 +4655,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 188;
+          block = 194;
           continue;
         }
       }
-      case 187: {
+      case 193: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4248,7 +4670,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r3;
         return 0;
       }
-      case 188: {
+      case 194: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4270,7 +4692,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         block = 8;
         continue;
       }
-      case 189: {
+      case 195: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4289,10 +4711,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[4] = r4;
         next[5] = r5;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 191;
+        block = 197;
         continue;
       }
-      case 190: {
+      case 196: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4300,10 +4722,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r4 = args[4];
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.s=(const unsigned char*)"\012", .len=1};
+        Value r5 = {.n=INT64_C(10)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r6 = {.n=r4.len == r5.len && (!r4.len || !memcmp(r4.s, r5.s, r4.len))};
+        Value r6 = {.n=r4.n == r5.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -4314,10 +4736,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[4] = r4;
         next[5] = r6;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 191;
+        block = 197;
         continue;
       }
-      case 191: {
+      case 197: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4334,7 +4756,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 192;
+          block = 198;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4344,11 +4766,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 193;
+          block = 199;
           continue;
         }
       }
-      case 192: {
+      case 198: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4366,7 +4788,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r6;
         return 0;
       }
-      case 193: {
+      case 199: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4374,10 +4796,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r4 = args[4];
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.s=(const unsigned char*)"\042", .len=1};
+        Value r5 = {.n=INT64_C(34)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r6 = {.n=r4.len == r5.len && (!r4.len || !memcmp(r4.s, r5.s, r4.len))};
+        Value r6 = {.n=r4.n == r5.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r6.n) {
@@ -4388,7 +4810,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 194;
+          block = 200;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4398,11 +4820,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 195;
+          block = 201;
           continue;
         }
       }
-      case 194: {
+      case 200: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4420,7 +4842,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r6;
         return 0;
       }
-      case 195: {
+      case 201: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4428,10 +4850,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r4 = args[4];
         if (!*fuel) return 3;
         --*fuel;
-        Value r5 = {.s=(const unsigned char*)"\134", .len=1};
+        Value r5 = {.n=INT64_C(92)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r6 = {.n=r4.len == r5.len && (!r4.len || !memcmp(r4.s, r5.s, r4.len))};
+        Value r6 = {.n=r4.n == r5.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r6.n) {
@@ -4442,7 +4864,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 196;
+          block = 202;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4452,11 +4874,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[3] = r3;
           next[4] = r4;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 197;
+          block = 203;
           continue;
         }
       }
-      case 196: {
+      case 202: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4471,28 +4893,15 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         if (__builtin_add_overflow(r3.n, r5.n, &r6.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
-        Value r7 = {.s=(const unsigned char*)"", .len=0};
-        if (r6.n >= 0) {
-          size_t char_pos7 = 0;
-          int64_t char_index7 = 0;
-          uint32_t char_cp7;
-          while (char_pos7 < r2.len && char_index7 < r6.n) {
-            if (!utf8_step(r2.s, r2.len, &char_pos7, &char_cp7)) return 6;
-            ++char_index7;
-          }
-          if (char_pos7 < r2.len) {
-            size_t char_start7 = char_pos7;
-            if (!utf8_step(r2.s, r2.len, &char_pos7, &char_cp7)) return 6;
-            r7.s = r2.s + char_start7;
-            r7.len = char_pos7 - char_start7;
-          }
-        }
+        Value r7 = {0};
+        int text_status7 = text_codepoint_at(r2, r6.n, &r7, memory);
+        if (text_status7) return text_status7;
         if (!*fuel) return 3;
         --*fuel;
-        Value r8 = {.s=(const unsigned char*)"", .len=0};
+        Value r8 = {.n=INT64_C(0)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r9 = {.n=r7.len == r8.len && (!r7.len || !memcmp(r7.s, r8.s, r7.len))};
+        Value r9 = {.n=r7.n < r8.n};
         if (!*fuel) return 3;
         --*fuel;
         if (r9.n) {
@@ -4504,7 +4913,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[4] = r4;
           next[5] = r7;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 198;
+          block = 204;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4515,11 +4924,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[4] = r4;
           next[5] = r7;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 199;
+          block = 205;
           continue;
         }
       }
-      case 197: {
+      case 203: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4541,7 +4950,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         block = 9;
         continue;
       }
-      case 198: {
+      case 204: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4562,10 +4971,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[5] = r5;
         next[6] = r6;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 200;
+        block = 206;
         continue;
       }
-      case 199: {
+      case 205: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4574,10 +4983,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r5 = args[5];
         if (!*fuel) return 3;
         --*fuel;
-        Value r6 = {.s=(const unsigned char*)"\012", .len=1};
+        Value r6 = {.n=INT64_C(10)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r7 = {.n=r5.len == r6.len && (!r5.len || !memcmp(r5.s, r6.s, r5.len))};
+        Value r7 = {.n=r5.n == r6.n};
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
@@ -4589,10 +4998,10 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         next[5] = r5;
         next[6] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 200;
+        block = 206;
         continue;
       }
-      case 200: {
+      case 206: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4611,7 +5020,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[4] = r4;
           next[5] = r5;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 201;
+          block = 207;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -4622,11 +5031,11 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[4] = r4;
           next[5] = r5;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 202;
+          block = 208;
           continue;
         }
       }
-      case 201: {
+      case 207: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4645,7 +5054,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r7;
         return 0;
       }
-      case 202: {
+      case 208: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4668,103 +5077,7 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         block = 9;
         continue;
       }
-      case 203: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r8 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r4;
-        next[5] = r5;
-        next[6] = r6;
-        next[7] = r7;
-        next[8] = r8;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 205;
-        continue;
-      }
-      case 204: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r8 = {.n=r5.n >= r7.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r4;
-        next[5] = r5;
-        next[6] = r6;
-        next[7] = r7;
-        next[8] = r8;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 205;
-        continue;
-      }
-      case 205: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r8.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 206;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 207;
-          continue;
-        }
-      }
-      case 206: {
+      case 209: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -4778,232 +5091,6 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         out[0] = r6;
         return 0;
       }
-      case 207: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r8 = {.n=-1};
-        if (r5.n >= 0) {
-          size_t char_pos8 = 0;
-          int64_t char_index8 = 0;
-          uint32_t char_cp8;
-          while (char_pos8 < r4.len && char_index8 < r5.n) {
-            if (!utf8_step(r4.s, r4.len, &char_pos8, &char_cp8)) return 6;
-            ++char_index8;
-          }
-          if (char_pos8 < r4.len) {
-            if (!utf8_step(r4.s, r4.len, &char_pos8, &char_cp8)) return 6;
-            r8.n = (int64_t)char_cp8;
-          }
-        }
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r9 = {.s=(const unsigned char*)"", .len=0};
-        if (r5.n >= 0) {
-          size_t char_pos9 = 0;
-          int64_t char_index9 = 0;
-          uint32_t char_cp9;
-          while (char_pos9 < r4.len && char_index9 < r5.n) {
-            if (!utf8_step(r4.s, r4.len, &char_pos9, &char_cp9)) return 6;
-            ++char_index9;
-          }
-          if (char_pos9 < r4.len) {
-            size_t char_start9 = char_pos9;
-            if (!utf8_step(r4.s, r4.len, &char_pos9, &char_cp9)) return 6;
-            r9.s = r4.s + char_start9;
-            r9.len = char_pos9 - char_start9;
-          }
-        }
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r10 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {0};
-        if (__builtin_add_overflow(r5.n, r10.n, &r11.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {.s=(const unsigned char*)"", .len=0};
-        if (r11.n >= 0) {
-          size_t char_pos12 = 0;
-          int64_t char_index12 = 0;
-          uint32_t char_cp12;
-          while (char_pos12 < r4.len && char_index12 < r11.n) {
-            if (!utf8_step(r4.s, r4.len, &char_pos12, &char_cp12)) return 6;
-            ++char_index12;
-          }
-          if (char_pos12 < r4.len) {
-            size_t char_start12 = char_pos12;
-            if (!utf8_step(r4.s, r4.len, &char_pos12, &char_cp12)) return 6;
-            r12.s = r4.s + char_start12;
-            r12.len = char_pos12 - char_start12;
-          }
-        }
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca13[ARG_WIDTH] = {0};
-        ca13[0] = r8;
-        Value cr13[1] = {0};
-        int status13 = run_block(4, ca13, cr13, fuel, depth + 1, memory);
-        if (status13) return status13;
-        Value r13 = cr13[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r13.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r12;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 208;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r12;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 209;
-          continue;
-        }
-      }
-      case 208: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {0};
-        if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r13 = {.n=INT64_C(0)};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca14[ARG_WIDTH] = {0};
-        ca14[0] = r4;
-        ca14[1] = r12;
-        ca14[2] = r13;
-        Value cr14[1] = {0};
-        int status14 = run_block(7, ca14, cr14, fuel, depth + 1, memory);
-        if (status14) return status14;
-        Value r14 = cr14[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca15[ARG_WIDTH] = {0};
-        ca15[0] = r5;
-        ca15[1] = r14;
-        Value cr15[1] = {0};
-        int status15 = run_block(10, ca15, cr15, fuel, depth + 1, memory);
-        if (status15) return status15;
-        Value r15 = cr15[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r16 = {0};
-        int text_status16 = text_concat(r6, r15, &r16, memory);
-        if (text_status16) return text_status16;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r4;
-        next[1] = r14;
-        next[2] = r16;
-        next[3] = r7;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 11;
-        continue;
-      }
-      case 209: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.n=INT64_C(47)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {.n=r8.n == r11.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r12.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 210;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 211;
-          continue;
-        }
-      }
       case 210: {
         Value r0 = args[0];
         Value r1 = args[1];
@@ -5013,33 +5100,51 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r5 = args[5];
         Value r6 = args[6];
         Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
         if (!*fuel) return 3;
         --*fuel;
-        Value r11 = {.s=(const unsigned char*)"\057", .len=1};
+        Value r8 = {0};
+        int text_status8 = text_codepoint_at(r4, r5.n, &r8, memory);
+        if (text_status8) return text_status8;
         if (!*fuel) return 3;
         --*fuel;
-        Value r12 = {.n=r10.len == r11.len && (!r10.len || !memcmp(r10.s, r11.s, r10.len))};
+        if (diagram_stack_exhausted()) return 4;
+        Value ca9[ARG_WIDTH] = {0};
+        ca9[0] = r8;
+        Value cr9[1] = {0};
+        int status9 = run_block(4, ca9, cr9, fuel, depth + 1, memory);
+        if (status9) return status9;
+        Value r9 = cr9[0];
         if (!*fuel) return 3;
         --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r4;
-        next[5] = r5;
-        next[6] = r6;
-        next[7] = r7;
-        next[8] = r8;
-        next[9] = r9;
-        next[10] = r10;
-        next[11] = r12;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 212;
-        continue;
+        if (r9.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 211;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 212;
+          continue;
+        }
       }
       case 211: {
         Value r0 = args[0];
@@ -5051,28 +5156,51 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r6 = args[6];
         Value r7 = args[7];
         Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r9 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {0};
+        if (__builtin_add_overflow(r5.n, r9.n, &r10.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
         Value r11 = {.n=INT64_C(0)};
         if (!*fuel) return 3;
         --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca12[ARG_WIDTH] = {0};
+        ca12[0] = r4;
+        ca12[1] = r10;
+        ca12[2] = r11;
+        Value cr12[1] = {0};
+        int status12 = run_block(7, ca12, cr12, fuel, depth + 1, memory);
+        if (status12) return status12;
+        Value r12 = cr12[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca13[ARG_WIDTH] = {0};
+        ca13[0] = r5;
+        ca13[1] = r12;
+        Value cr13[1] = {0};
+        int status13 = run_block(10, ca13, cr13, fuel, depth + 1, memory);
+        if (status13) return status13;
+        Value r13 = cr13[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r14 = {0};
+        int text_status14 = text_concat(r6, r13, &r14, memory);
+        if (text_status14) return text_status14;
+        if (!*fuel) return 3;
+        --*fuel;
         Value next[ARG_WIDTH] = {0};
-        next[0] = r0;
-        next[1] = r1;
-        next[2] = r2;
-        next[3] = r3;
-        next[4] = r4;
-        next[5] = r5;
-        next[6] = r6;
-        next[7] = r7;
-        next[8] = r8;
-        next[9] = r9;
-        next[10] = r10;
-        next[11] = r11;
+        next[0] = r4;
+        next[1] = r12;
+        next[2] = r14;
+        next[3] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 212;
+        block = 11;
         continue;
       }
       case 212: {
@@ -5085,12 +5213,18 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r6 = args[6];
         Value r7 = args[7];
         Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        Value r11 = args[11];
         if (!*fuel) return 3;
         --*fuel;
-        if (r11.n) {
+        if (diagram_stack_exhausted()) return 4;
+        Value ca9[ARG_WIDTH] = {0};
+        ca9[0] = r8;
+        Value cr9[1] = {0};
+        int status9 = run_block(2, ca9, cr9, fuel, depth + 1, memory);
+        if (status9) return status9;
+        Value r9 = cr9[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r9.n) {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
@@ -5101,8 +5235,6 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[6] = r6;
           next[7] = r7;
           next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
           block = 213;
           continue;
@@ -5117,8 +5249,6 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[6] = r6;
           next[7] = r7;
           next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
           block = 214;
           continue;
@@ -5134,25 +5264,656 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r6 = args[6];
         Value r7 = args[7];
         Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r9 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {0};
+        if (__builtin_add_overflow(r5.n, r9.n, &r10.n)) return 1;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca12[ARG_WIDTH] = {0};
+        ca12[0] = r4;
+        ca12[1] = r10;
+        ca12[2] = r11;
+        Value cr12[1] = {0};
+        int status12 = run_block(7, ca12, cr12, fuel, depth + 1, memory);
+        if (status12) return status12;
+        Value r12 = cr12[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca13[ARG_WIDTH] = {0};
+        ca13[0] = r5;
+        ca13[1] = r12;
+        Value cr13[1] = {0};
+        int status13 = run_block(10, ca13, cr13, fuel, depth + 1, memory);
+        if (status13) return status13;
+        Value r13 = cr13[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r14 = {0};
+        int text_status14 = text_concat(r6, r13, &r14, memory);
+        if (text_status14) return text_status14;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r4;
+        next[1] = r12;
+        next[2] = r14;
+        next[3] = r7;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 11;
+        continue;
+      }
+      case 214: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca9[ARG_WIDTH] = {0};
+        ca9[0] = r8;
+        Value cr9[1] = {0};
+        int status9 = run_block(1, ca9, cr9, fuel, depth + 1, memory);
+        if (status9) return status9;
+        Value r9 = cr9[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r9.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 215;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 216;
+          continue;
+        }
+      }
+      case 215: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r9 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {0};
+        if (__builtin_add_overflow(r5.n, r9.n, &r10.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
         Value r11 = {.n=INT64_C(2)};
         if (!*fuel) return 3;
         --*fuel;
-        Value r12 = {0};
-        if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca12[ARG_WIDTH] = {0};
+        ca12[0] = r4;
+        ca12[1] = r10;
+        ca12[2] = r11;
+        Value cr12[1] = {0};
+        int status12 = run_block(7, ca12, cr12, fuel, depth + 1, memory);
+        if (status12) return status12;
+        Value r12 = cr12[0];
         if (!*fuel) return 3;
         --*fuel;
         if (diagram_stack_exhausted()) return 4;
         Value ca13[ARG_WIDTH] = {0};
-        ca13[0] = r4;
+        ca13[0] = r5;
         ca13[1] = r12;
         Value cr13[1] = {0};
-        int status13 = run_block(8, ca13, cr13, fuel, depth + 1, memory);
+        int status13 = run_block(10, ca13, cr13, fuel, depth + 1, memory);
         if (status13) return status13;
         Value r13 = cr13[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r14 = {0};
+        int text_status14 = text_concat(r6, r13, &r14, memory);
+        if (text_status14) return text_status14;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r4;
+        next[1] = r12;
+        next[2] = r14;
+        next[3] = r7;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 11;
+        continue;
+      }
+      case 216: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r9 = {.n=INT64_C(34)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {.n=r8.n == r9.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r10.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 217;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 218;
+          continue;
+        }
+      }
+      case 217: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r9 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {0};
+        if (__builtin_add_overflow(r5.n, r9.n, &r10.n)) return 1;
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca11[ARG_WIDTH] = {0};
+        ca11[0] = r4;
+        ca11[1] = r10;
+        Value cr11[1] = {0};
+        int status11 = run_block(9, ca11, cr11, fuel, depth + 1, memory);
+        if (status11) return status11;
+        Value r11 = cr11[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r12 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r13 = {.n=r11.n < r12.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r13.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r11;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 219;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r11;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 220;
+          continue;
+        }
+      }
+      case 218: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r9 = {.n=INT64_C(1)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {0};
+        if (__builtin_add_overflow(r5.n, r9.n, &r10.n)) return 1;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {0};
+        int text_status11 = text_codepoint_at(r4, r10.n, &r11, memory);
+        if (text_status11) return text_status11;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r12 = {.n=INT64_C(47)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r13 = {.n=r8.n == r12.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r13.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r11;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 221;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r11;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 222;
+          continue;
+        }
+      }
+      case 219: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {.s=(const unsigned char*)"\041", .len=1};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {0};
+        int text_status11 = text_concat(r6, r10, &r11, memory);
+        if (text_status11) return text_status11;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r12 = {0};
+        int text_status12 = text_from_int(r5, &r12, memory);
+        if (text_status12) return text_status12;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r13 = {0};
+        int text_status13 = text_concat(r11, r12, &r13, memory);
+        if (text_status13) return text_status13;
+        if (!*fuel) return 3;
+        --*fuel;
+        out[0] = r13;
+        return 0;
+      }
+      case 220: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca10[ARG_WIDTH] = {0};
+        ca10[0] = r5;
+        ca10[1] = r9;
+        Value cr10[1] = {0};
+        int status10 = run_block(10, ca10, cr10, fuel, depth + 1, memory);
+        if (status10) return status10;
+        Value r10 = cr10[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {0};
+        int text_status11 = text_concat(r6, r10, &r11, memory);
+        if (text_status11) return text_status11;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r4;
+        next[1] = r9;
+        next[2] = r11;
+        next[3] = r7;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 11;
+        continue;
+      }
+      case 221: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {.n=INT64_C(47)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {.n=r9.n == r10.n};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        next[5] = r5;
+        next[6] = r6;
+        next[7] = r7;
+        next[8] = r8;
+        next[9] = r9;
+        next[10] = r11;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 223;
+        continue;
+      }
+      case 222: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {.n=INT64_C(0)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r0;
+        next[1] = r1;
+        next[2] = r2;
+        next[3] = r3;
+        next[4] = r4;
+        next[5] = r5;
+        next[6] = r6;
+        next[7] = r7;
+        next[8] = r8;
+        next[9] = r9;
+        next[10] = r10;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 223;
+        continue;
+      }
+      case 223: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        Value r10 = args[10];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r10.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r9;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 224;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r9;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 225;
+          continue;
+        }
+      }
+      case 224: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {.n=INT64_C(2)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {0};
+        if (__builtin_add_overflow(r5.n, r10.n, &r11.n)) return 1;
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca12[ARG_WIDTH] = {0};
+        ca12[0] = r4;
+        ca12[1] = r11;
+        Value cr12[1] = {0};
+        int status12 = run_block(8, ca12, cr12, fuel, depth + 1, memory);
+        if (status12) return status12;
+        Value r12 = cr12[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca13[ARG_WIDTH] = {0};
+        ca13[0] = r5;
+        ca13[1] = r12;
+        Value cr13[1] = {0};
+        int status13 = run_block(10, ca13, cr13, fuel, depth + 1, memory);
+        if (status13) return status13;
+        Value r13 = cr13[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r14 = {0};
+        int text_status14 = text_concat(r6, r13, &r14, memory);
+        if (text_status14) return text_status14;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value next[ARG_WIDTH] = {0};
+        next[0] = r4;
+        next[1] = r12;
+        next[2] = r14;
+        next[3] = r7;
+        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+        block = 11;
+        continue;
+      }
+      case 225: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca10[ARG_WIDTH] = {0};
+        ca10[0] = r8;
+        ca10[1] = r9;
+        Value cr10[1] = {0};
+        int status10 = run_block(6, ca10, cr10, fuel, depth + 1, memory);
+        if (status10) return status10;
+        Value r10 = cr10[0];
+        if (!*fuel) return 3;
+        --*fuel;
+        if (r10.n) {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r9;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 226;
+          continue;
+        } else {
+          Value next[ARG_WIDTH] = {0};
+          next[0] = r0;
+          next[1] = r1;
+          next[2] = r2;
+          next[3] = r3;
+          next[4] = r4;
+          next[5] = r5;
+          next[6] = r6;
+          next[7] = r7;
+          next[8] = r8;
+          next[9] = r9;
+          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
+          block = 227;
+          continue;
+        }
+      }
+      case 226: {
+        Value r0 = args[0];
+        Value r1 = args[1];
+        Value r2 = args[2];
+        Value r3 = args[3];
+        Value r4 = args[4];
+        Value r5 = args[5];
+        Value r6 = args[6];
+        Value r7 = args[7];
+        Value r8 = args[8];
+        Value r9 = args[9];
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r10 = {.n=INT64_C(2)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {0};
+        if (__builtin_add_overflow(r5.n, r10.n, &r11.n)) return 1;
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r12 = {.n=INT64_C(2)};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r13 = {0};
+        if (__builtin_add_overflow(r5.n, r12.n, &r13.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
         if (diagram_stack_exhausted()) return 4;
@@ -5172,14 +5933,14 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         --*fuel;
         Value next[ARG_WIDTH] = {0};
         next[0] = r4;
-        next[1] = r13;
+        next[1] = r11;
         next[2] = r15;
         next[3] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
         block = 11;
         continue;
       }
-      case 214: {
+      case 227: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -5190,87 +5951,18 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r7 = args[7];
         Value r8 = args[8];
         Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.n=INT64_C(34)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {.n=r8.n == r11.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r12.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 215;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 216;
-          continue;
-        }
-      }
-      case 215: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {0};
-        if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
         if (diagram_stack_exhausted()) return 4;
-        Value ca13[ARG_WIDTH] = {0};
-        ca13[0] = r4;
-        ca13[1] = r12;
-        Value cr13[1] = {0};
-        int status13 = run_block(9, ca13, cr13, fuel, depth + 1, memory);
-        if (status13) return status13;
-        Value r13 = cr13[0];
+        Value ca10[ARG_WIDTH] = {0};
+        ca10[0] = r8;
+        Value cr10[1] = {0};
+        int status10 = run_block(5, ca10, cr10, fuel, depth + 1, memory);
+        if (status10) return status10;
+        Value r10 = cr10[0];
         if (!*fuel) return 3;
         --*fuel;
-        Value r14 = {.n=INT64_C(0)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r15 = {.n=r13.n < r14.n};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r15.n) {
+        if (r10.n) {
           Value next[ARG_WIDTH] = {0};
           next[0] = r0;
           next[1] = r1;
@@ -5282,10 +5974,8 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[7] = r7;
           next[8] = r8;
           next[9] = r9;
-          next[10] = r10;
-          next[11] = r13;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 217;
+          block = 228;
           continue;
         } else {
           Value next[ARG_WIDTH] = {0};
@@ -5299,14 +5989,12 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
           next[7] = r7;
           next[8] = r8;
           next[9] = r9;
-          next[10] = r10;
-          next[11] = r13;
           for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 218;
+          block = 229;
           continue;
         }
       }
-      case 216: {
+      case 228: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -5317,128 +6005,47 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r7 = args[7];
         Value r8 = args[8];
         Value r9 = args[9];
-        Value r10 = args[10];
         if (!*fuel) return 3;
         --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca11[ARG_WIDTH] = {0};
-        ca11[0] = r8;
-        Value cr11[1] = {0};
-        int status11 = run_block(2, ca11, cr11, fuel, depth + 1, memory);
-        if (status11) return status11;
-        Value r11 = cr11[0];
+        Value r10 = {.n=INT64_C(1)};
         if (!*fuel) return 3;
         --*fuel;
-        if (r11.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 219;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 220;
-          continue;
-        }
-      }
-      case 217: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        Value r11 = args[11];
+        Value r11 = {0};
+        if (__builtin_add_overflow(r5.n, r10.n, &r11.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
-        Value r12 = {.s=(const unsigned char*)"\041", .len=1};
+        Value r12 = {.n=INT64_C(1)};
         if (!*fuel) return 3;
         --*fuel;
         Value r13 = {0};
-        int text_status13 = text_concat(r6, r12, &r13, memory);
-        if (text_status13) return text_status13;
+        if (__builtin_add_overflow(r5.n, r12.n, &r13.n)) return 1;
         if (!*fuel) return 3;
         --*fuel;
-        Value r14 = {0};
-        int text_status14 = text_from_int(r5, &r14, memory);
-        if (text_status14) return text_status14;
+        if (diagram_stack_exhausted()) return 4;
+        Value ca14[ARG_WIDTH] = {0};
+        ca14[0] = r5;
+        ca14[1] = r13;
+        Value cr14[1] = {0};
+        int status14 = run_block(10, ca14, cr14, fuel, depth + 1, memory);
+        if (status14) return status14;
+        Value r14 = cr14[0];
         if (!*fuel) return 3;
         --*fuel;
         Value r15 = {0};
-        int text_status15 = text_concat(r13, r14, &r15, memory);
+        int text_status15 = text_concat(r6, r14, &r15, memory);
         if (text_status15) return text_status15;
-        if (!*fuel) return 3;
-        --*fuel;
-        out[0] = r15;
-        return 0;
-      }
-      case 218: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        Value r11 = args[11];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca12[ARG_WIDTH] = {0};
-        ca12[0] = r5;
-        ca12[1] = r11;
-        Value cr12[1] = {0};
-        int status12 = run_block(10, ca12, cr12, fuel, depth + 1, memory);
-        if (status12) return status12;
-        Value r12 = cr12[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r13 = {0};
-        int text_status13 = text_concat(r6, r12, &r13, memory);
-        if (text_status13) return text_status13;
         if (!*fuel) return 3;
         --*fuel;
         Value next[ARG_WIDTH] = {0};
         next[0] = r4;
         next[1] = r11;
-        next[2] = r13;
+        next[2] = r15;
         next[3] = r7;
         for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
         block = 11;
         continue;
       }
-      case 219: {
+      case 229: {
         Value r0 = args[0];
         Value r1 = args[1];
         Value r2 = args[2];
@@ -5449,422 +6056,27 @@ static int run_block(int block, const Value *initial, Value *out, uint64_t *fuel
         Value r7 = args[7];
         Value r8 = args[8];
         Value r9 = args[9];
-        Value r10 = args[10];
         if (!*fuel) return 3;
         --*fuel;
-        Value r11 = {.n=INT64_C(1)};
+        Value r10 = {.s=(const unsigned char*)"\041", .len=1};
+        if (!*fuel) return 3;
+        --*fuel;
+        Value r11 = {0};
+        int text_status11 = text_concat(r6, r10, &r11, memory);
+        if (text_status11) return text_status11;
         if (!*fuel) return 3;
         --*fuel;
         Value r12 = {0};
-        if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r13 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca14[ARG_WIDTH] = {0};
-        ca14[0] = r4;
-        ca14[1] = r12;
-        ca14[2] = r13;
-        Value cr14[1] = {0};
-        int status14 = run_block(7, ca14, cr14, fuel, depth + 1, memory);
-        if (status14) return status14;
-        Value r14 = cr14[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca15[ARG_WIDTH] = {0};
-        ca15[0] = r5;
-        ca15[1] = r14;
-        Value cr15[1] = {0};
-        int status15 = run_block(10, ca15, cr15, fuel, depth + 1, memory);
-        if (status15) return status15;
-        Value r15 = cr15[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r16 = {0};
-        int text_status16 = text_concat(r6, r15, &r16, memory);
-        if (text_status16) return text_status16;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r4;
-        next[1] = r14;
-        next[2] = r16;
-        next[3] = r7;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 11;
-        continue;
-      }
-      case 220: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca11[ARG_WIDTH] = {0};
-        ca11[0] = r8;
-        Value cr11[1] = {0};
-        int status11 = run_block(1, ca11, cr11, fuel, depth + 1, memory);
-        if (status11) return status11;
-        Value r11 = cr11[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r11.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 221;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 222;
-          continue;
-        }
-      }
-      case 221: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {0};
-        if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r13 = {.n=INT64_C(2)};
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca14[ARG_WIDTH] = {0};
-        ca14[0] = r4;
-        ca14[1] = r12;
-        ca14[2] = r13;
-        Value cr14[1] = {0};
-        int status14 = run_block(7, ca14, cr14, fuel, depth + 1, memory);
-        if (status14) return status14;
-        Value r14 = cr14[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca15[ARG_WIDTH] = {0};
-        ca15[0] = r5;
-        ca15[1] = r14;
-        Value cr15[1] = {0};
-        int status15 = run_block(10, ca15, cr15, fuel, depth + 1, memory);
-        if (status15) return status15;
-        Value r15 = cr15[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r16 = {0};
-        int text_status16 = text_concat(r6, r15, &r16, memory);
-        if (text_status16) return text_status16;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r4;
-        next[1] = r14;
-        next[2] = r16;
-        next[3] = r7;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 11;
-        continue;
-      }
-      case 222: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca11[ARG_WIDTH] = {0};
-        ca11[0] = r9;
-        ca11[1] = r10;
-        Value cr11[1] = {0};
-        int status11 = run_block(6, ca11, cr11, fuel, depth + 1, memory);
-        if (status11) return status11;
-        Value r11 = cr11[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r11.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 223;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 224;
-          continue;
-        }
-      }
-      case 223: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.n=INT64_C(2)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {0};
-        if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r13 = {.n=INT64_C(2)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r14 = {0};
-        if (__builtin_add_overflow(r5.n, r13.n, &r14.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca15[ARG_WIDTH] = {0};
-        ca15[0] = r5;
-        ca15[1] = r14;
-        Value cr15[1] = {0};
-        int status15 = run_block(10, ca15, cr15, fuel, depth + 1, memory);
-        if (status15) return status15;
-        Value r15 = cr15[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r16 = {0};
-        int text_status16 = text_concat(r6, r15, &r16, memory);
-        if (text_status16) return text_status16;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r4;
-        next[1] = r12;
-        next[2] = r16;
-        next[3] = r7;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 11;
-        continue;
-      }
-      case 224: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca11[ARG_WIDTH] = {0};
-        ca11[0] = r8;
-        Value cr11[1] = {0};
-        int status11 = run_block(5, ca11, cr11, fuel, depth + 1, memory);
-        if (status11) return status11;
-        Value r11 = cr11[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        if (r11.n) {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 225;
-          continue;
-        } else {
-          Value next[ARG_WIDTH] = {0};
-          next[0] = r0;
-          next[1] = r1;
-          next[2] = r2;
-          next[3] = r3;
-          next[4] = r4;
-          next[5] = r5;
-          next[6] = r6;
-          next[7] = r7;
-          next[8] = r8;
-          next[9] = r9;
-          next[10] = r10;
-          for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-          block = 226;
-          continue;
-        }
-      }
-      case 225: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {0};
-        if (__builtin_add_overflow(r5.n, r11.n, &r12.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r13 = {.n=INT64_C(1)};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r14 = {0};
-        if (__builtin_add_overflow(r5.n, r13.n, &r14.n)) return 1;
-        if (!*fuel) return 3;
-        --*fuel;
-        if (diagram_stack_exhausted()) return 4;
-        Value ca15[ARG_WIDTH] = {0};
-        ca15[0] = r5;
-        ca15[1] = r14;
-        Value cr15[1] = {0};
-        int status15 = run_block(10, ca15, cr15, fuel, depth + 1, memory);
-        if (status15) return status15;
-        Value r15 = cr15[0];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r16 = {0};
-        int text_status16 = text_concat(r6, r15, &r16, memory);
-        if (text_status16) return text_status16;
-        if (!*fuel) return 3;
-        --*fuel;
-        Value next[ARG_WIDTH] = {0};
-        next[0] = r4;
-        next[1] = r12;
-        next[2] = r16;
-        next[3] = r7;
-        for (size_t i = 0; i < ARG_WIDTH; ++i) args[i] = next[i];
-        block = 11;
-        continue;
-      }
-      case 226: {
-        Value r0 = args[0];
-        Value r1 = args[1];
-        Value r2 = args[2];
-        Value r3 = args[3];
-        Value r4 = args[4];
-        Value r5 = args[5];
-        Value r6 = args[6];
-        Value r7 = args[7];
-        Value r8 = args[8];
-        Value r9 = args[9];
-        Value r10 = args[10];
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r11 = {.s=(const unsigned char*)"\041", .len=1};
-        if (!*fuel) return 3;
-        --*fuel;
-        Value r12 = {0};
-        int text_status12 = text_concat(r6, r11, &r12, memory);
+        int text_status12 = text_from_int(r5, &r12, memory);
         if (text_status12) return text_status12;
         if (!*fuel) return 3;
         --*fuel;
         Value r13 = {0};
-        int text_status13 = text_from_int(r5, &r13, memory);
+        int text_status13 = text_concat(r11, r12, &r13, memory);
         if (text_status13) return text_status13;
         if (!*fuel) return 3;
         --*fuel;
-        Value r14 = {0};
-        int text_status14 = text_concat(r12, r13, &r14, memory);
-        if (text_status14) return text_status14;
-        if (!*fuel) return 3;
-        --*fuel;
-        out[0] = r14;
+        out[0] = r13;
         return 0;
       }
       default: return 2;
@@ -5897,9 +6109,7 @@ int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "--digest") == 0) { puts(diagram_digest); return 0; }
   if (argc != 4) { fputs("wrong argument count\n", stderr); return 2; }
   Value input[ARG_WIDTH] = {0};
-  input[0].s = (const unsigned char*)argv[1];
-  input[0].len = strlen(argv[1]);
-  if (!valid_utf8(input[0].s, input[0].len)) {
+  if (text_cli_input(argv[1], 0, &input[0])) {
     fputs("expected valid UTF-8 Text argument\n", stderr); return 2;
   }
   char *end1; errno = 0;

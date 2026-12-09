@@ -100,10 +100,9 @@
         },
         {
           "item": "Native lexer",
-          "status": "partial",
-          "help": true,
+          "status": "done",
           "evidence": "tests/test_flow_lexer.py",
-          "next": "Opt-in (DIAGRAM_LEXER=native). Quadratic because char_at/codepoint_at rescan UTF-8 from the start, output is built by repeated ++, and native Text memory is never freed. Needs a Text cursor and a non-copying output path in the native runtime."
+          "next": ""
         },
         {
           "item": "Parser and type checker in Diagram",

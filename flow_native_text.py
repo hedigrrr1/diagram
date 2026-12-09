@@ -52,16 +52,46 @@ def _upper_table():
 
 
 RUNTIME = r'''
-typedef struct { int64_t n; const unsigned char *s; size_t len; } Value;
+#define DIAGRAM_TEXT_LIMIT ((size_t)16 * 1024 * 1024)
+typedef struct TextRope TextRope;
+typedef struct { const unsigned char *s; size_t len; const TextRope *rope; } TextRef;
+struct TextRope { TextRef left; TextRef right; };
+typedef struct { int64_t n; const unsigned char *s; size_t len; const TextRope *rope; } Value;
 #define DIAGRAM_MAYBE_UNUSED __attribute__((unused))
 
-static inline DIAGRAM_MAYBE_UNUSED int text_alloc(size_t len, size_t *memory, unsigned char **out) {
-  if (len == SIZE_MAX || len + 1 > *memory) return 6;
-  unsigned char *p = malloc(len + 1);
+static _Thread_local unsigned char *diagram_slab = NULL;
+static _Thread_local size_t diagram_slab_left = 0;
+
+static inline DIAGRAM_MAYBE_UNUSED int text_alloc_raw(size_t size, size_t *memory, void **out) {
+  size_t aligned = (size + 7u) & ~(size_t)7u;
+  if (aligned < size || aligned > *memory) return 6;
+  if (aligned <= 4096) {
+    if (diagram_slab_left < aligned) {
+      unsigned char *block = malloc(65536);
+      if (!block) return 6;
+      diagram_slab = block;
+      diagram_slab_left = 65536;
+    }
+    *out = diagram_slab;
+    diagram_slab += aligned;
+    diagram_slab_left -= aligned;
+    *memory -= aligned;
+    return 0;
+  }
+  void *p = malloc(aligned);
   if (!p) return 6;
-  *memory -= len + 1;
-  p[len] = 0;
+  *memory -= aligned;
   *out = p;
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_alloc(size_t len, size_t *memory, unsigned char **out) {
+  if (len == SIZE_MAX) return 6;
+  void *p = NULL;
+  if (text_alloc_raw(len + 1, memory, &p)) return 6;
+  unsigned char *bytes = p;
+  bytes[len] = 0;
+  *out = bytes;
   return 0;
 }
 
@@ -96,42 +126,169 @@ static inline DIAGRAM_MAYBE_UNUSED int valid_utf8(const unsigned char *s, size_t
   return 1;
 }
 
+static inline DIAGRAM_MAYBE_UNUSED int text_cli_input(const char *arg, int index, Value *out) {
+  const char *stdin_env = getenv("DIAGRAM_STDIN_ARG");
+  if (stdin_env && stdin_env[0] >= '0' && stdin_env[0] <= '9') {
+    char *end;
+    long target = strtol(stdin_env, &end, 10);
+    if (!*end && target == (long)index) {
+      size_t cap = 4096, len = 0;
+      unsigned char *buf = malloc(cap);
+      if (!buf) return 1;
+      for (;;) {
+        if (len == cap) {
+          if (cap >= DIAGRAM_TEXT_LIMIT) {
+            int extra = fgetc(stdin);
+            if (extra != EOF) { free(buf); return 1; }
+            break;
+          }
+          size_t next = cap * 2;
+          if (next > DIAGRAM_TEXT_LIMIT) next = DIAGRAM_TEXT_LIMIT;
+          unsigned char *grown = realloc(buf, next);
+          if (!grown) { free(buf); return 1; }
+          buf = grown;
+          cap = next;
+        }
+        size_t got = fread(buf + len, 1, cap - len, stdin);
+        len += got;
+        if (got == 0) {
+          if (ferror(stdin)) { free(buf); return 1; }
+          break;
+        }
+      }
+      if (!valid_utf8(buf, len)) { free(buf); return 1; }
+      out->s = buf;
+      out->len = len;
+      out->rope = NULL;
+      return 0;
+    }
+  }
+  out->s = (const unsigned char*)arg;
+  out->len = strlen(arg);
+  out->rope = NULL;
+  return !valid_utf8(out->s, out->len);
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_flat(Value input, Value *out, size_t *memory) {
+  if (!input.rope) {
+    *out = input;
+    return 0;
+  }
+  unsigned char *p;
+  if (text_alloc(input.len, memory, &p)) return 6;
+  size_t cap = 64, sp = 0, written = 0;
+  TextRef *stack = malloc(cap * sizeof(TextRef));
+  if (!stack) return 6;
+  TextRef cur = {input.s, input.len, input.rope};
+  for (;;) {
+    while (cur.rope) {
+      if (sp == cap) {
+        size_t next = cap * 2;
+        TextRef *grown = realloc(stack, next * sizeof(TextRef));
+        if (!grown) { free(stack); return 6; }
+        stack = grown;
+        cap = next;
+      }
+      stack[sp++] = cur.rope->right;
+      cur = cur.rope->left;
+    }
+    if (cur.len) {
+      memcpy(p + written, cur.s, cur.len);
+      written += cur.len;
+    }
+    if (!sp) break;
+    cur = stack[--sp];
+  }
+  free(stack);
+  out->s = p;
+  out->len = written;
+  out->rope = NULL;
+  return 0;
+}
+
 static inline DIAGRAM_MAYBE_UNUSED int text_concat(Value a, Value b, Value *out, size_t *memory) {
   if (b.len > SIZE_MAX - a.len) return 6;
   size_t len = a.len + b.len;
-  unsigned char *p;
-  if (text_alloc(len, memory, &p)) return 6;
-  memcpy(p, a.s, a.len);
-  memcpy(p + a.len, b.s, b.len);
-  out->s = p;
+  if (len > DIAGRAM_TEXT_LIMIT) return 6;
+  if (!a.len) { *out = b; return 0; }
+  if (!b.len) { *out = a; return 0; }
+  if (!a.rope && !b.rope && len <= 96) {
+    unsigned char *p;
+    if (text_alloc(len, memory, &p)) return 6;
+    memcpy(p, a.s, a.len);
+    memcpy(p + a.len, b.s, b.len);
+    out->s = p;
+    out->len = len;
+    out->rope = NULL;
+    return 0;
+  }
+  void *raw = NULL;
+  if (text_alloc_raw(sizeof(TextRope), memory, &raw)) return 6;
+  TextRope *node = raw;
+  node->left = (TextRef){a.s, a.len, a.rope};
+  node->right = (TextRef){b.s, b.len, b.rope};
+  out->s = NULL;
   out->len = len;
+  out->rope = node;
   return 0;
 }
 
 static inline DIAGRAM_MAYBE_UNUSED int text_reverse(Value input, Value *out, size_t *memory) {
+  Value flat = {0};
+  if (text_flat(input, &flat, memory)) return 6;
   unsigned char *p;
-  if (text_alloc(input.len, memory, &p)) return 6;
-  size_t end = input.len, at = 0;
+  if (text_alloc(flat.len, memory, &p)) return 6;
+  size_t end = flat.len, at = 0;
   while (end) {
     size_t start = end - 1;
-    while (start && (input.s[start] & 0xC0) == 0x80) --start;
+    while (start && (flat.s[start] & 0xC0) == 0x80) --start;
     size_t width = end - start;
-    memcpy(p + at, input.s + start, width);
+    memcpy(p + at, flat.s + start, width);
     at += width;
     end = start;
   }
   out->s = p;
-  out->len = input.len;
+  out->len = flat.len;
+  out->rope = NULL;
   return 0;
 }
 
 static inline DIAGRAM_MAYBE_UNUSED int text_length(Value input, Value *out) {
   int64_t count = 0;
-  for (size_t i = 0; i < input.len; ++i)
-    if ((input.s[i] & 0xC0) != 0x80) {
-      if (count == INT64_MAX) return 1;
-      ++count;
+  if (!input.rope) {
+    for (size_t i = 0; i < input.len; ++i)
+      if ((input.s[i] & 0xC0) != 0x80) {
+        if (count == INT64_MAX) return 1;
+        ++count;
+      }
+    out->n = count;
+    return 0;
+  }
+  size_t cap = 64, sp = 0;
+  TextRef *stack = malloc(cap * sizeof(TextRef));
+  if (!stack) return 6;
+  TextRef cur = {input.s, input.len, input.rope};
+  for (;;) {
+    while (cur.rope) {
+      if (sp == cap) {
+        size_t next = cap * 2;
+        TextRef *grown = realloc(stack, next * sizeof(TextRef));
+        if (!grown) { free(stack); return 6; }
+        stack = grown;
+        cap = next;
+      }
+      stack[sp++] = cur.rope->right;
+      cur = cur.rope->left;
     }
+    for (size_t i = 0; i < cur.len; ++i)
+      if ((cur.s[i] & 0xC0) != 0x80) {
+        if (count == INT64_MAX) { free(stack); return 1; }
+        ++count;
+      }
+    if (!sp) break;
+    cur = stack[--sp];
+  }
+  free(stack);
   out->n = count;
   return 0;
 }
@@ -145,14 +302,108 @@ static inline DIAGRAM_MAYBE_UNUSED int text_from_int(Value input, Value *out, si
   memcpy(p, buffer, (size_t)written);
   out->s = p;
   out->len = (size_t)written;
+  out->rope = NULL;
   return 0;
 }
 
-static inline DIAGRAM_MAYBE_UNUSED void json_text(Value value) {
+static inline DIAGRAM_MAYBE_UNUSED int text_eq(Value a, Value b, Value *out, size_t *memory) {
+  if (a.len != b.len) { out->n = 0; return 0; }
+  if (!a.len) { out->n = 1; return 0; }
+  Value fa = {0}, fb = {0};
+  if (text_flat(a, &fa, memory)) return 6;
+  if (text_flat(b, &fb, memory)) return 6;
+  out->n = !memcmp(fa.s, fb.s, fa.len);
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_lt(Value a, Value b, Value *out, size_t *memory) {
+  Value fa = {0}, fb = {0};
+  if (text_flat(a, &fa, memory)) return 6;
+  if (text_flat(b, &fb, memory)) return 6;
+  size_t min_len = fa.len < fb.len ? fa.len : fb.len;
+  int cmp = min_len ? memcmp(fa.s, fb.s, min_len) : 0;
+  out->n = cmp < 0 || (cmp == 0 && fa.len < fb.len);
+  return 0;
+}
+
+typedef struct { const unsigned char *s; size_t len; int64_t index; size_t pos; } TextCursor;
+static _Thread_local TextCursor diagram_cursor = {NULL, 0, 0, 0};
+
+static inline DIAGRAM_MAYBE_UNUSED int text_seek(Value flat, int64_t target, size_t *out_pos, int *found) {
+  if (target < 0) { *found = 0; return 0; }
+  size_t pos = 0;
+  int64_t idx = 0;
+  if (diagram_cursor.s == flat.s && diagram_cursor.len == flat.len) {
+    if (target >= diagram_cursor.index) {
+      idx = diagram_cursor.index;
+      pos = diagram_cursor.pos;
+    } else if (diagram_cursor.index - target <= target) {
+      idx = diagram_cursor.index;
+      pos = diagram_cursor.pos;
+      while (idx > target && pos > 0) {
+        --pos;
+        while (pos > 0 && (flat.s[pos] & 0xC0) == 0x80) --pos;
+        --idx;
+      }
+    }
+  }
+  while (pos < flat.len && idx < target) {
+    if (flat.s[pos] < 0x80) { ++pos; ++idx; }
+    else {
+      uint32_t cp;
+      if (!utf8_step(flat.s, flat.len, &pos, &cp)) return 6;
+      ++idx;
+    }
+  }
+  diagram_cursor.s = flat.s;
+  diagram_cursor.len = flat.len;
+  diagram_cursor.index = idx;
+  diagram_cursor.pos = pos;
+  *out_pos = pos;
+  *found = (pos < flat.len && idx == target);
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_char_at(Value input, int64_t index, Value *out, size_t *memory) {
+  out->s = (const unsigned char*)"";
+  out->len = 0;
+  out->rope = NULL;
+  if (index < 0) return 0;
+  Value flat = {0};
+  if (text_flat(input, &flat, memory)) return 6;
+  size_t pos = 0;
+  int found = 0;
+  int status = text_seek(flat, index, &pos, &found);
+  if (status) return status;
+  if (!found) return 0;
+  size_t start = pos;
+  uint32_t cp;
+  if (!utf8_step(flat.s, flat.len, &pos, &cp)) return 6;
+  out->s = flat.s + start;
+  out->len = pos - start;
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED int text_codepoint_at(Value input, int64_t index, Value *out, size_t *memory) {
+  out->n = -1;
+  if (index < 0) return 0;
+  Value flat = {0};
+  if (text_flat(input, &flat, memory)) return 6;
+  size_t pos = 0;
+  int found = 0;
+  int status = text_seek(flat, index, &pos, &found);
+  if (status) return status;
+  if (!found) return 0;
+  uint32_t cp;
+  if (!utf8_step(flat.s, flat.len, &pos, &cp)) return 6;
+  out->n = (int64_t)cp;
+  return 0;
+}
+
+static inline DIAGRAM_MAYBE_UNUSED void json_text_bytes(const unsigned char *s, size_t len) {
   static const char hex[] = "0123456789abcdef";
-  fputc('"', stdout);
-  for (size_t i = 0; i < value.len; ++i) {
-    unsigned c = value.s[i];
+  for (size_t i = 0; i < len; ++i) {
+    unsigned c = s[i];
     if (c == '"' || c == '\\') { fputc('\\', stdout); fputc((int)c, stdout); }
     else if (c < 0x20) {
       fputs("\\u00", stdout);
@@ -160,6 +411,36 @@ static inline DIAGRAM_MAYBE_UNUSED void json_text(Value value) {
       fputc(hex[c & 15], stdout);
     } else fputc((int)c, stdout);
   }
+}
+
+static inline DIAGRAM_MAYBE_UNUSED void json_text(Value value) {
+  fputc('"', stdout);
+  if (!value.rope) {
+    json_text_bytes(value.s, value.len);
+    fputc('"', stdout);
+    return;
+  }
+  size_t cap = 64, sp = 0;
+  TextRef *stack = malloc(cap * sizeof(TextRef));
+  if (!stack) { fputc('"', stdout); return; }
+  TextRef cur = {value.s, value.len, value.rope};
+  for (;;) {
+    while (cur.rope) {
+      if (sp == cap) {
+        size_t next = cap * 2;
+        TextRef *grown = realloc(stack, next * sizeof(TextRef));
+        if (!grown) { free(stack); fputc('"', stdout); return; }
+        stack = grown;
+        cap = next;
+      }
+      stack[sp++] = cur.rope->right;
+      cur = cur.rope->left;
+    }
+    json_text_bytes(cur.s, cur.len);
+    if (!sp) break;
+    cur = stack[--sp];
+  }
+  free(stack);
   fputc('"', stdout);
 }
 '''
@@ -183,11 +464,13 @@ static inline DIAGRAM_MAYBE_UNUSED const Upper *upper_lookup(uint32_t code) {
   return NULL;
 }
 static inline DIAGRAM_MAYBE_UNUSED int text_upper(Value input, Value *out, size_t *memory) {
+  Value flat = {0};
+  if (text_flat(input, &flat, memory)) return 6;
   size_t at = 0, needed = 0;
   uint32_t cp;
-  while (at < input.len) {
+  while (at < flat.len) {
     size_t start = at;
-    if (!utf8_step(input.s, input.len, &at, &cp)) return 7;
+    if (!utf8_step(flat.s, flat.len, &at, &cp)) return 7;
     const Upper *entry = upper_lookup(cp);
     size_t width = entry ? entry->len : at - start;
     if (width > SIZE_MAX - needed) return 6;
@@ -197,17 +480,18 @@ static inline DIAGRAM_MAYBE_UNUSED int text_upper(Value input, Value *out, size_
   if (text_alloc(needed, memory, &p)) return 6;
   at = 0;
   size_t written = 0;
-  while (at < input.len) {
+  while (at < flat.len) {
     size_t start = at;
-    if (!utf8_step(input.s, input.len, &at, &cp)) return 7;
+    if (!utf8_step(flat.s, flat.len, &at, &cp)) return 7;
     const Upper *entry = upper_lookup(cp);
-    const unsigned char *source = entry ? entry->bytes : input.s + start;
+    const unsigned char *source = entry ? entry->bytes : flat.s + start;
     size_t width = entry ? entry->len : at - start;
     memcpy(p + written, source, width);
     written += width;
   }
   out->s = p;
   out->len = needed;
+  out->rope = NULL;
   return 0;
 }
 '''
@@ -294,47 +578,13 @@ def reference_operation(op, register):
         rows.append(f'        Value {dest} = {{.n=(uint64_t)r{op[1]}.n {cmp} (uint64_t)r{op[2]}.n}};')
     elif tag == 'not':
         rows.append(f'        Value {dest} = {{.n=!r{op[1]}.n}};')
-    elif tag == 'eq_text':
-        left, right = f'r{op[1]}', f'r{op[2]}'
-        rows.append(f'        Value {dest} = {{.n={left}.len == {right}.len && '
-                    f'(!{left}.len || !memcmp({left}.s, {right}.s, {left}.len))}};')
-    elif tag == 'lt_text':
-        left, right = f'r{op[1]}', f'r{op[2]}'
-        rows += [f'        size_t lt_len{register} = {left}.len < {right}.len ? {left}.len : {right}.len;',
-                 f'        int lt_cmp{register} = lt_len{register} ? memcmp({left}.s, {right}.s, lt_len{register}) : 0;',
-                 f'        Value {dest} = {{.n=lt_cmp{register} < 0 || (lt_cmp{register} == 0 && {left}.len < {right}.len)}};']
-    elif tag == 'char_at':
-        source, index = f'r{op[1]}', f'r{op[2]}.n'
-        rows += [f'        Value {dest} = {{.s=(const unsigned char*)"", .len=0}};',
-                 f'        if ({index} >= 0) {{',
-                 f'          size_t char_pos{register} = 0;',
-                 f'          int64_t char_index{register} = 0;',
-                 f'          uint32_t char_cp{register};',
-                 f'          while (char_pos{register} < {source}.len && char_index{register} < {index}) {{',
-                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
-                 f'            ++char_index{register};',
-                 '          }',
-                 f'          if (char_pos{register} < {source}.len) {{',
-                 f'            size_t char_start{register} = char_pos{register};',
-                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
-                 f'            {dest}.s = {source}.s + char_start{register};',
-                 f'            {dest}.len = char_pos{register} - char_start{register};',
-                 '          }', '        }']
-    elif tag == 'codepoint_at':
-        source, index = f'r{op[1]}', f'r{op[2]}.n'
-        rows += [f'        Value {dest} = {{.n=-1}};',
-                 f'        if ({index} >= 0) {{',
-                 f'          size_t char_pos{register} = 0;',
-                 f'          int64_t char_index{register} = 0;',
-                 f'          uint32_t char_cp{register};',
-                 f'          while (char_pos{register} < {source}.len && char_index{register} < {index}) {{',
-                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
-                 f'            ++char_index{register};',
-                 '          }',
-                 f'          if (char_pos{register} < {source}.len) {{',
-                 f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
-                 f'            {dest}.n = (int64_t)char_cp{register};',
-                 '          }', '        }']
+    elif tag in ('eq_text', 'lt_text', 'char_at', 'codepoint_at'):
+        function = {'eq_text': 'text_eq', 'lt_text': 'text_lt',
+                    'char_at': 'text_char_at', 'codepoint_at': 'text_codepoint_at'}[tag]
+        second = f'r{op[2]}.n' if tag in ('char_at', 'codepoint_at') else f'r{op[2]}'
+        rows += [f'        Value {dest} = {{0}};',
+                 f'        int text_status{register} = {function}(r{op[1]}, {second}, &{dest}, memory);',
+                 f'        if (text_status{register}) return text_status{register};']
     elif tag in ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int',
                  'i64_eq', 'i64_lt', 'i64_le', 'i64_gt', 'i64_ge'):
         cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
@@ -389,9 +639,7 @@ def reference_input(typ, i):
                 '    fputs("expected null Unit argument\\n", stderr); return 2;',
                 '  }']
     if typ == 'Text':
-        return [f'  input[{i}].s = (const unsigned char*)argv[{i+1}];',
-                f'  input[{i}].len = strlen(argv[{i+1}]);',
-                f'  if (!valid_utf8(input[{i}].s, input[{i}].len)) {{',
+        return [f'  if (text_cli_input(argv[{i+1}], {i}, &input[{i}])) {{',
                 '    fputs("expected valid UTF-8 Text argument\\n", stderr); return 2;',
                 '  }']
     if typ == 'Word64':

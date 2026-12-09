@@ -13,9 +13,7 @@ let input mode kind index =
     "    fputs(\"expected null Unit argument\\n\", stderr); return 2;\n" ++
     "  }"
   else if kind == 3 then
-    "  input[" ++ i ++ "].s = (const unsigned char*)argv[" ++ arg ++ "];\n" ++
-    "  input[" ++ i ++ "].len = strlen(argv[" ++ arg ++ "]);\n" ++
-    "  if (!valid_utf8(input[" ++ i ++ "].s, input[" ++ i ++ "].len)) {\n" ++
+    "  if (text_cli_input(argv[" ++ arg ++ "], " ++ i ++ ", &input[" ++ i ++ "])) {\n" ++
     "    fputs(\"expected valid UTF-8 Text argument\\n\", stderr); return 2;\n" ++
     "  }"
   else if kind == 5 then

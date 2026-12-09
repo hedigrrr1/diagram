@@ -153,49 +153,10 @@ let emit op = match op with
   | W64Le(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " <= (uint64_t)" ++ val(b) ++ "};"
   | W64Gt(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " > (uint64_t)" ++ val(b) ++ "};"
   | W64Ge(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " >= (uint64_t)" ++ val(b) ++ "};"
-  | EqText(a,b,dest) ->
-      let left = reg(a) in let right = reg(b) in
-      "        Value " ++ reg(dest) ++ " = {.n=" ++ left ++ ".len == " ++ right ++ ".len && " ++
-      "(!" ++ left ++ ".len || !memcmp(" ++ left ++ ".s, " ++ right ++ ".s, " ++ left ++ ".len))};"
-  | LtText(a,b,dest) ->
-      let left = reg(a) in let right = reg(b) in let d = to_text(dest) in
-      "        size_t lt_len" ++ d ++ " = " ++ left ++ ".len < " ++ right ++ ".len ? " ++ left ++ ".len : " ++ right ++ ".len;\n" ++
-      "        int lt_cmp" ++ d ++ " = lt_len" ++ d ++ " ? memcmp(" ++ left ++ ".s, " ++ right ++ ".s, lt_len" ++ d ++ ") : 0;\n" ++
-      "        Value r" ++ d ++ " = {.n=lt_cmp" ++ d ++ " < 0 || (lt_cmp" ++ d ++ " == 0 && " ++ left ++ ".len < " ++ right ++ ".len)};"
-  | CharAt(a,b,dest) ->
-      let source = reg(a) in let index = val(b) in let d = to_text(dest) in
-      "        Value r" ++ d ++ " = {.s=(const unsigned char*)\"\", .len=0};\n" ++
-      "        if (" ++ index ++ " >= 0) {\n" ++
-      "          size_t char_pos" ++ d ++ " = 0;\n" ++
-      "          int64_t char_index" ++ d ++ " = 0;\n" ++
-      "          uint32_t char_cp" ++ d ++ ";\n" ++
-      "          while (char_pos" ++ d ++ " < " ++ source ++ ".len && char_index" ++ d ++ " < " ++ index ++ ") {\n" ++
-      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
-      "            ++char_index" ++ d ++ ";\n" ++
-      "          }\n" ++
-      "          if (char_pos" ++ d ++ " < " ++ source ++ ".len) {\n" ++
-      "            size_t char_start" ++ d ++ " = char_pos" ++ d ++ ";\n" ++
-      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
-      "            r" ++ d ++ ".s = " ++ source ++ ".s + char_start" ++ d ++ ";\n" ++
-      "            r" ++ d ++ ".len = char_pos" ++ d ++ " - char_start" ++ d ++ ";\n" ++
-      "          }\n" ++
-      "        }"
-  | CodepointAt(a,b,dest) ->
-      let source = reg(a) in let index = val(b) in let d = to_text(dest) in
-      "        Value r" ++ d ++ " = {.n=-1};\n" ++
-      "        if (" ++ index ++ " >= 0) {\n" ++
-      "          size_t char_pos" ++ d ++ " = 0;\n" ++
-      "          int64_t char_index" ++ d ++ " = 0;\n" ++
-      "          uint32_t char_cp" ++ d ++ ";\n" ++
-      "          while (char_pos" ++ d ++ " < " ++ source ++ ".len && char_index" ++ d ++ " < " ++ index ++ ") {\n" ++
-      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
-      "            ++char_index" ++ d ++ ";\n" ++
-      "          }\n" ++
-      "          if (char_pos" ++ d ++ " < " ++ source ++ ".len) {\n" ++
-      "            if (!utf8_step(" ++ source ++ ".s, " ++ source ++ ".len, &char_pos" ++ d ++ ", &char_cp" ++ d ++ ")) return 6;\n" ++
-      "            r" ++ d ++ ".n = (int64_t)char_cp" ++ d ++ ";\n" ++
-      "          }\n" ++
-      "        }"
+  | EqText(a,b,dest) -> text_call("text_eq",reg(a) ++ ", " ++ reg(b),dest,", memory")
+  | LtText(a,b,dest) -> text_call("text_lt",reg(a) ++ ", " ++ reg(b),dest,", memory")
+  | CharAt(a,b,dest) -> text_call("text_char_at",reg(a) ++ ", " ++ val(b),dest,", memory")
+  | CodepointAt(a,b,dest) -> text_call("text_codepoint_at",reg(a) ++ ", " ++ val(b),dest,", memory")
   | Upper(a,dest) -> text_call("text_upper",reg(a),dest,", memory")
   | Reverse(a,dest) -> text_call("text_reverse",reg(a),dest,", memory")
   | Concat(a,b,dest) -> text_call("text_concat",reg(a) ++ ", " ++ reg(b),dest,", memory")

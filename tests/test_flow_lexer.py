@@ -115,6 +115,25 @@ class NativeLexer(unittest.TestCase):
             with self.assertRaisesRegex(DiagramError, 'invalid span boundary'):
                 scan('abc')
 
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_single_process_and_large_stdin_source_are_linear(self):
+        # Single helper process for ordinary files and >64 KiB files via stdin.
+        from flow_native_bootstrap import _fragment
+        medium = ''.join(f'let d{i} x = x + {i} in\n' for i in range(200)) + 'd199(1)\n'
+        large = ''.join(f'let d{i} x = x + {i} in\n' for i in range(3000)) + 'd2999(1)\n'
+        self.assertGreater(len(large.encode('utf-8')), 65536)
+        for source in (medium, large):
+            expected = []
+            offset = 0
+            while offset < len(source):
+                match = TOKEN.match(source, offset)
+                self.assertIsNotNone(match)
+                expected.append((offset, match.end() - offset))
+                offset = match.end()
+            with patch('flow_native_bootstrap._fragment', wraps=_fragment) as wrapped:
+                self.assertEqual(scan(source), expected)
+                self.assertEqual(wrapped.call_count, 1)
+
     def test_unicode_lookup_parity(self):
         unit = prepare('fun text index -> (char_at(text,index),codepoint_at(text,index))')
         samples = [('aé🙂z', -1, '', -1), ('aé🙂z', 0, 'a', 97),
