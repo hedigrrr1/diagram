@@ -218,7 +218,7 @@ def reference_operation(op, register):
     rows = []
     tag = op[0]
     dest = f'r{register}'
-    if tag == 'const':
+    if tag in ('const', 'const_i64'):
         value = op[1]
         if type(value) is str:
             data = _constant(value)
@@ -226,6 +226,13 @@ def reference_operation(op, register):
         else:
             number = int(value) if value is not None else 0
             rows.append(f'        Value {dest} = {{.n={_literal(number)}}};')
+    elif tag == 'const_w64':
+        rows.append(f'        Value {dest} = {{.n=(int64_t)UINT64_C({op[1]})}};')
+    elif tag in ('i64_from_int', 'i64_to_int', 'w64_from_int'):
+        rows.append(f'        Value {dest} = {{.n=r{op[1]}.n}};')
+    elif tag == 'w64_to_int':
+        rows += [f'        if ((uint64_t)r{op[1]}.n > (uint64_t)INT64_MAX) return 1;',
+                 f'        Value {dest} = {{.n=r{op[1]}.n}};']
     elif tag == 'call':
         target, refs = op[1:]
         rows += ['        if (diagram_stack_exhausted()) return 4;',
@@ -244,35 +251,58 @@ def reference_operation(op, register):
                  f'        int status{register} = run_block({target}, ca{register}, cr{register}, fuel, depth + 1, memory);',
                  f'        if (status{register}) return status{register};']
         rows += [f'        Value r{register+i} = cr{register}[{i}];' for i in range(count)]
-    elif tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
-        if tag in ('add', 'sub', 'mul'):
-            fn, left, right = tag, f'r{op[1]}.n', f'r{op[2]}.n'
-        elif tag == 'neg':
+    elif tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double',
+                 'i64_add', 'i64_sub', 'i64_mul', 'i64_neg'):
+        base = tag.removeprefix('i64_')
+        if base in ('add', 'sub', 'mul'):
+            fn, left, right = base, f'r{op[1]}.n', f'r{op[2]}.n'
+        elif base == 'neg':
             fn, left, right = 'sub', 'INT64_C(0)', f'r{op[1]}.n'
         else:
-            fn = 'mul' if tag == 'double' else 'add' if tag == 'inc' else 'sub'
+            fn = 'mul' if base == 'double' else 'add' if base == 'inc' else 'sub'
             left = f'r{op[1]}.n'
-            right = 'INT64_C(2)' if tag == 'double' else 'INT64_C(1)'
+            right = 'INT64_C(2)' if base == 'double' else 'INT64_C(1)'
         rows += [f'        Value {dest} = {{0}};',
                   f'        if (__builtin_{fn}_overflow({left}, {right}, &{dest}.n)) return 1;']
-    elif tag in ('div_int', 'mod_int'):
+    elif tag in ('div_int', 'mod_int', 'i64_div', 'i64_mod'):
         left, right = f'r{op[1]}.n', f'r{op[2]}.n'
-        rows += [f'        if ({right} == 0) return 5;',
-                  f'        if ({left} == INT64_MIN && {right} == -1) return 1;',
-                  f'        Value {dest} = {{0}};']
-        if tag == 'div_int':
-            rows += [f'        {dest}.n = {left} / {right};',
-                      f'        int64_t rem{register} = {left} % {right};',
-                      f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest}.n;']
+        if tag in ('div_int', 'i64_div'):
+            rows += [f'        if ({right} == 0) return 5;',
+                     f'        if ({left} == INT64_MIN && {right} == -1) return 1;',
+                     f'        Value {dest} = {{0}};',
+                     f'        {dest}.n = {left} / {right};',
+                     f'        int64_t rem{register} = {left} % {right};',
+                     f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest}.n;']
         else:
-            rows += [f'        {dest}.n = {left} % {right};',
-                      f'        if ({dest}.n && (({dest}.n < 0) != ({right} < 0))) {dest}.n += {right};']
+            rows += [f'        if ({right} == 0) return 5;',
+                     f'        Value {dest} = {{0}};',
+                     f'        if (!({left} == INT64_MIN && {right} == -1)) {{',
+                     f'          {dest}.n = {left} % {right};',
+                     f'          if ({dest}.n && (({dest}.n < 0) != ({right} < 0))) {dest}.n += {right};',
+                     '        }']
+    elif tag in ('w64_add', 'w64_sub', 'w64_mul'):
+        sym = {'w64_add': '+', 'w64_sub': '-', 'w64_mul': '*'}[tag]
+        rows.append(f'        Value {dest} = {{.n=(int64_t)((uint64_t)r{op[1]}.n {sym} (uint64_t)r{op[2]}.n)}};')
+    elif tag == 'w64_neg':
+        rows.append(f'        Value {dest} = {{.n=(int64_t)(UINT64_C(0) - (uint64_t)r{op[1]}.n)}};')
+    elif tag in ('w64_div', 'w64_mod'):
+        sym = '/' if tag == 'w64_div' else '%'
+        rows += [f'        if (r{op[2]}.n == 0) return 5;',
+                 f'        Value {dest} = {{.n=(int64_t)((uint64_t)r{op[1]}.n {sym} (uint64_t)r{op[2]}.n)}};']
+    elif tag in ('w64_eq', 'w64_lt', 'w64_le', 'w64_gt', 'w64_ge'):
+        cmp = {'w64_eq': '==', 'w64_lt': '<', 'w64_le': '<=', 'w64_gt': '>', 'w64_ge': '>='}[tag]
+        rows.append(f'        Value {dest} = {{.n=(uint64_t)r{op[1]}.n {cmp} (uint64_t)r{op[2]}.n}};')
     elif tag == 'not':
         rows.append(f'        Value {dest} = {{.n=!r{op[1]}.n}};')
     elif tag == 'eq_text':
         left, right = f'r{op[1]}', f'r{op[2]}'
         rows.append(f'        Value {dest} = {{.n={left}.len == {right}.len && '
                     f'(!{left}.len || !memcmp({left}.s, {right}.s, {left}.len))}};')
+    elif tag == 'lt_text':
+        left, right = f'r{op[1]}', f'r{op[2]}'
+        rows += [f'        size_t lt_len{register} = {left}.len < {right}.len ? {left}.len : {right}.len;',
+                 f'        int lt_cmp{register} = lt_len{register} ? memcmp({left}.s, {right}.s, lt_len{register}) : 0;',
+                 f'        Value {dest} = {{.n=lt_cmp{register} < 0 || (lt_cmp{register} == 0 && {left}.len < {right}.len)}};']
     elif tag == 'char_at':
         source, index = f'r{op[1]}', f'r{op[2]}.n'
         rows += [f'        Value {dest} = {{.s=(const unsigned char*)"", .len=0}};',
@@ -305,9 +335,12 @@ def reference_operation(op, register):
                  f'            if (!utf8_step({source}.s, {source}.len, &char_pos{register}, &char_cp{register})) return 6;',
                  f'            {dest}.n = (int64_t)char_cp{register};',
                  '          }', '        }']
-    elif tag in ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int'):
+    elif tag in ('eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int',
+                 'i64_eq', 'i64_lt', 'i64_le', 'i64_gt', 'i64_ge'):
         cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
-               'gt_int': '>', 'ge_int': '>='}[tag]
+               'gt_int': '>', 'ge_int': '>=',
+               'i64_eq': '==', 'i64_lt': '<', 'i64_le': '<=',
+               'i64_gt': '>', 'i64_ge': '>='}[tag]
         rows.append(f'        Value {dest} = {{.n=r{op[1]}.n {cmp} r{op[2]}.n}};')
     elif tag in ('upper', 'reverse', 'concat', 'length', 'to_text'):
         function = {'upper': 'text_upper', 'reverse': 'text_reverse',
@@ -361,6 +394,12 @@ def reference_input(typ, i):
                 f'  if (!valid_utf8(input[{i}].s, input[{i}].len)) {{',
                 '    fputs("expected valid UTF-8 Text argument\\n", stderr); return 2;',
                 '  }']
+    if typ == 'Word64':
+        return [f'  char *end{i}; errno = 0;',
+                f'  uintmax_t value{i} = strtoumax(argv[{i+1}], &end{i}, 10);',
+                f'  if (errno == ERANGE || argv[{i+1}][0] < \'0\' || argv[{i+1}][0] > \'9\' || *end{i} || value{i} > UINT64_MAX) {{',
+                '    fputs("expected unsigned 64-bit integer\\n", stderr); return 2;',
+                '  }', f'  input[{i}].n = (int64_t)(uint64_t)value{i};']
     return [f'  char *end{i}; errno = 0;',
             f'  intmax_t value{i} = strtoimax(argv[{i+1}], &end{i}, 10);',
             f'  if (errno == ERANGE || !argv[{i+1}][0] || *end{i} || value{i} < INT64_MIN || value{i} > INT64_MAX) {{',
@@ -377,6 +416,8 @@ def reference_output(typ, i):
         rows.append('  fputs("null", stdout);')
     elif typ == 'Text':
         rows.append(f'  json_text(output[{i}]);')
+    elif typ == 'Word64':
+        rows.append(f'  printf("%" PRIu64, (uint64_t)output[{i}].n);')
     else:
         rows.append(f'  printf("%" PRId64, output[{i}].n);')
     return rows

@@ -22,6 +22,14 @@ def sample():
            ['le_int', 1, 2], ['gt_int', 1, 2], ['ge_int', 1, 2],
            ['not', 3], ['upper', 0], ['reverse', 0],
            ['concat', 0, 5], ['length', 0], ['to_text', 1],
+           ['eq_text', 0, 5], ['lt_text', 0, 5],
+           ['const_i64', -(1 << 63)], ['i64_from_int', 1], ['i64_to_int', 29],
+           ['i64_add', 29, 30], ['i64_mod', 29, 30], ['i64_lt', 29, 30],
+           ['const_w64', (1 << 64) - 1], ['w64_from_int', 1], ['w64_to_int', 36],
+           ['w64_add', 35, 36], ['w64_sub', 35, 36], ['w64_mul', 35, 36],
+           ['w64_neg', 36], ['w64_div', 35, 36], ['w64_mod', 35, 36],
+           ['w64_eq', 35, 36], ['w64_lt', 35, 36], ['w64_le', 35, 36],
+           ['w64_gt', 35, 36], ['w64_ge', 35, 36],
            ['call', 1, [0]]]
     return Program.from_data({'format': 'diagram-flow-v1', 'results': ['Text'],
                               'blocks': [

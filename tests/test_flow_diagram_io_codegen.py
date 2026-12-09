@@ -88,8 +88,8 @@ class DiagramInterface(unittest.TestCase):
 
     def test_all_boundary_types_match_reference(self):
         for types, mode, input_reference, output_reference in (
-                (['Int', 'Bool', 'Unit'], False, scalar_input, scalar_output),
-                (['Text', 'Int', 'Bool', 'Unit'], True, value_input, value_output)):
+                (['Int', 'Bool', 'Unit', 'Int64', 'Word64'], False, scalar_input, scalar_output),
+                (['Text', 'Int', 'Bool', 'Unit', 'Int64', 'Word64'], True, value_input, value_output)):
             with self.subTest(mode=mode):
                 program = identity(types)
                 inputs, outputs = emit_io(program, mode)
@@ -101,9 +101,12 @@ class DiagramInterface(unittest.TestCase):
     def test_mixed_boundaries_run_without_python(self):
         with tempfile.TemporaryDirectory() as directory:
             for types, args, expected in (
-                    (['Int', 'Bool', 'Unit'], ['-17', 'true', 'null'], [-17, True, None]),
-                    (['Text', 'Int', 'Bool', 'Unit'],
-                     ['é"\\', '-17', 'false', 'null'], ['é"\\', -17, False, None])):
+                    (['Int', 'Bool', 'Unit', 'Int64', 'Word64'],
+                     ['-17', 'true', 'null', '-9223372036854775808', '18446744073709551615'],
+                     [-17, True, None, -(1 << 63), (1 << 64) - 1]),
+                    (['Text', 'Int', 'Bool', 'Unit', 'Int64', 'Word64'],
+                     ['é"\\', '-17', 'false', 'null', '9223372036854775807', '18446744073709551615'],
+                     ['é"\\', -17, False, None, (1 << 63) - 1, (1 << 64) - 1])):
                 with self.subTest(types=types):
                     executable = build_executable(identity(types), Path(directory) / 'identity')
                     result = subprocess.run([executable, *args], capture_output=True, text=True)

@@ -13,9 +13,15 @@ from native import fits, _literal
 
 SUPPORTED = frozenset({'add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double',
                        'eq', 'eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int',
-                       'not', 'div_int', 'mod_int'})
+                       'not', 'div_int', 'mod_int',
+                       'i64_from_int', 'i64_to_int', 'i64_add', 'i64_sub', 'i64_mul',
+                       'i64_neg', 'i64_div', 'i64_mod', 'i64_eq', 'i64_lt', 'i64_le',
+                       'i64_gt', 'i64_ge',
+                       'w64_from_int', 'w64_to_int', 'w64_add', 'w64_sub', 'w64_mul',
+                       'w64_neg', 'w64_div', 'w64_mod', 'w64_eq', 'w64_lt', 'w64_le',
+                       'w64_gt', 'w64_ge'})
 TEXT_OPS = frozenset({'upper', 'reverse', 'concat', 'length', 'to_text', 'eq_text',
-                      'char_at', 'codepoint_at'})
+                      'lt_text', 'char_at', 'codepoint_at'})
 MAX_BLOCKS = 512
 MAX_OPS = 10000
 
@@ -24,9 +30,16 @@ def reference_operation(op, register):
     """Python reference emitter for the Diagram-authored scalar backend."""
     tag = op[0]
     dest = f'r{register}'
-    if tag == 'const':
+    if tag in ('const', 'const_i64'):
         value = int(op[1]) if op[1] is not None else 0
         return [f'        int64_t {dest} = {_literal(value)};']
+    if tag == 'const_w64':
+        return [f'        int64_t {dest} = (int64_t)UINT64_C({op[1]});']
+    if tag in ('i64_from_int', 'i64_to_int', 'w64_from_int'):
+        return [f'        int64_t {dest} = r{op[1]};']
+    if tag == 'w64_to_int':
+        return [f'        if ((uint64_t)r{op[1]} > (uint64_t)INT64_MAX) return 1;',
+                f'        int64_t {dest} = r{op[1]};']
     if tag == 'call':
         target, refs = op[1:]
         rows = ['        if (diagram_stack_exhausted()) return 4;',
@@ -47,33 +60,51 @@ def reference_operation(op, register):
                  f'        if (status{register}) return status{register};']
         rows += [f'        int64_t r{register+i} = cr{register}[{i}];' for i in range(count)]
         return rows
-    if tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double'):
-        if tag in ('add', 'sub', 'mul'):
-            fn, left, right = tag, f'r{op[1]}', f'r{op[2]}'
-        elif tag == 'neg':
+    if tag in ('add', 'sub', 'mul', 'neg', 'inc', 'dec', 'double',
+               'i64_add', 'i64_sub', 'i64_mul', 'i64_neg'):
+        base = tag.removeprefix('i64_')
+        if base in ('add', 'sub', 'mul'):
+            fn, left, right = base, f'r{op[1]}', f'r{op[2]}'
+        elif base == 'neg':
             fn, left, right = 'sub', 'INT64_C(0)', f'r{op[1]}'
         else:
-            fn = 'mul' if tag == 'double' else 'add' if tag == 'inc' else 'sub'
+            fn = 'mul' if base == 'double' else 'add' if base == 'inc' else 'sub'
             left = f'r{op[1]}'
-            right = 'INT64_C(2)' if tag == 'double' else 'INT64_C(1)'
+            right = 'INT64_C(2)' if base == 'double' else 'INT64_C(1)'
         return [f'        int64_t {dest};',
                 f'        if (__builtin_{fn}_overflow({left}, {right}, &{dest})) return 1;']
-    if tag in ('div_int', 'mod_int'):
+    if tag in ('div_int', 'mod_int', 'i64_div', 'i64_mod'):
         left, right = f'r{op[1]}', f'r{op[2]}'
-        rows = [f'        if ({right} == 0) return 5;',
-                f'        if ({left} == INT64_MIN && {right} == -1) return 1;']
-        if tag == 'div_int':
-            rows += [f'        int64_t {dest} = {left} / {right};',
-                     f'        int64_t rem{register} = {left} % {right};',
-                     f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest};']
-        else:
-            rows += [f'        int64_t {dest} = {left} % {right};',
-                     f'        if ({dest} && (({dest} < 0) != ({right} < 0))) {dest} += {right};']
-        return rows
+        if tag in ('div_int', 'i64_div'):
+            return [f'        if ({right} == 0) return 5;',
+                    f'        if ({left} == INT64_MIN && {right} == -1) return 1;',
+                    f'        int64_t {dest} = {left} / {right};',
+                    f'        int64_t rem{register} = {left} % {right};',
+                    f'        if (rem{register} && ((rem{register} < 0) != ({right} < 0))) --{dest};']
+        return [f'        if ({right} == 0) return 5;',
+                f'        int64_t {dest} = 0;',
+                f'        if (!({left} == INT64_MIN && {right} == -1)) {{',
+                f'          {dest} = {left} % {right};',
+                f'          if ({dest} && (({dest} < 0) != ({right} < 0))) {dest} += {right};',
+                '        }']
+    if tag in ('w64_add', 'w64_sub', 'w64_mul'):
+        sym = {'w64_add': '+', 'w64_sub': '-', 'w64_mul': '*'}[tag]
+        return [f'        int64_t {dest} = (int64_t)((uint64_t)r{op[1]} {sym} (uint64_t)r{op[2]});']
+    if tag == 'w64_neg':
+        return [f'        int64_t {dest} = (int64_t)(UINT64_C(0) - (uint64_t)r{op[1]});']
+    if tag in ('w64_div', 'w64_mod'):
+        sym = '/' if tag == 'w64_div' else '%'
+        return [f'        if (r{op[2]} == 0) return 5;',
+                f'        int64_t {dest} = (int64_t)((uint64_t)r{op[1]} {sym} (uint64_t)r{op[2]});']
+    if tag in ('w64_eq', 'w64_lt', 'w64_le', 'w64_gt', 'w64_ge'):
+        cmp = {'w64_eq': '==', 'w64_lt': '<', 'w64_le': '<=', 'w64_gt': '>', 'w64_ge': '>='}[tag]
+        return [f'        int64_t {dest} = (uint64_t)r{op[1]} {cmp} (uint64_t)r{op[2]};']
     if tag == 'not':
         return [f'        int64_t {dest} = !r{op[1]};']
     cmp = {'eq': '==', 'eq_int': '==', 'lt_int': '<', 'le_int': '<=',
-           'gt_int': '>', 'ge_int': '>='}[tag]
+           'gt_int': '>', 'ge_int': '>=',
+           'i64_eq': '==', 'i64_lt': '<', 'i64_le': '<=',
+           'i64_gt': '>', 'i64_ge': '>='}[tag]
     return [f'        int64_t {dest} = r{op[1]} {cmp} r{op[2]};']
 
 
@@ -87,6 +118,12 @@ def reference_input(typ, i):
         return [f'  if (strcmp(argv[{i+1}], "null")) {{',
                 '    fputs("expected null Unit argument\\n", stderr); return 2;',
                 '  }']
+    if typ == 'Word64':
+        return [f'  char *end{i}; errno = 0;',
+                f'  uintmax_t value{i} = strtoumax(argv[{i+1}], &end{i}, 10);',
+                f'  if (errno == ERANGE || argv[{i+1}][0] < \'0\' || argv[{i+1}][0] > \'9\' || *end{i} || value{i} > UINT64_MAX) {{',
+                '    fputs("expected unsigned 64-bit integer\\n", stderr); return 2;',
+                '  }', f'  input[{i}] = (int64_t)(uint64_t)value{i};']
     return [f'  char *end{i}; errno = 0;',
             f'  intmax_t value{i} = strtoimax(argv[{i+1}], &end{i}, 10);',
             f'  if (errno == ERANGE || !argv[{i+1}][0] || *end{i} || value{i} < INT64_MIN || value{i} > INT64_MAX) {{',
@@ -101,6 +138,8 @@ def reference_output(typ, i):
         rows.append(f'  fputs(output[{i}] ? "true" : "false", stdout);')
     elif typ == 'Unit':
         rows.append('  fputs("null", stdout);')
+    elif typ == 'Word64':
+        rows.append(f'  printf("%" PRIu64, (uint64_t)output[{i}]);')
     else:
         rows.append(f'  printf("%" PRId64, output[{i}]);')
     return rows
@@ -113,14 +152,20 @@ def emit_c(program):
         raise DiagramError('native flow block/instruction budget exceeded')
     uses_text = False
     for block in program.blocks:
-        if any(t not in ('Int', 'Bool', 'Unit', 'Text') for t in (*block.signature.params, *block.signature.results)):
-            raise DiagramError('native flow supports only Int, Bool, Unit and Text')
+        if any(t not in ('Int', 'Bool', 'Unit', 'Text', 'Int64', 'Word64') for t in (*block.signature.params, *block.signature.results)):
+            raise DiagramError('native flow supports only Int, Bool, Unit, Text, Int64 and Word64')
         uses_text |= 'Text' in (*block.signature.params, *block.signature.results)
         for op in block.ops:
             if op[0] == 'const':
                 if type(op[1]) not in (int, bool, type(None), str) or (type(op[1]) is int and not fits(op[1])):
                     raise DiagramError('native flow constant must fit signed 64-bit Int, Bool, Unit or Text')
                 uses_text |= type(op[1]) is str
+            elif op[0] == 'const_i64':
+                if type(op[1]) is not int or not fits(op[1]):
+                    raise DiagramError('native flow Int64 constant out of range')
+            elif op[0] == 'const_w64':
+                if type(op[1]) is not int or not 0 <= op[1] < (1 << 64):
+                    raise DiagramError('native flow Word64 constant out of range')
             elif op[0] not in ('call', 'call_many') and op[0] not in SUPPORTED and op[0] not in TEXT_OPS:
                 raise DiagramError(f'native flow does not support {op[0]}')
             uses_text |= op[0] in TEXT_OPS

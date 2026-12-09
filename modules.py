@@ -145,6 +145,8 @@ class Unit:
     plan_info: object = None
     effect_info: object = None
     ir: object = None
+    adts: dict = field(default_factory=dict)
+    ctor_lookup: dict = field(default_factory=dict)
 
     def evaluate(self,evaluator,cache):
         key=id(self)
@@ -174,6 +176,39 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
                for key, definition in dep.catalog.items()}
     for definitions in interfaces.values():
         catalog.update((d.name, d) for d in definitions.values())
+    adts = {}
+    ctor_lookup = {}
+    def _record_adt(owner, members):
+        if owner in adts:
+            return
+        variants = []
+        for local_name, ctor_type, arity, rank in sorted(members, key=lambda item: item[3]):
+            cur = ctor_type
+            fields = []
+            for _ in range(arity):
+                arg, cur = cur.args
+                fields.append(arg)
+            param_ids = tuple(a.id for a in cur.args)
+            variants.append((rank, local_name, param_ids, tuple(fields)))
+        adts[owner] = tuple(variants)
+    for definition in catalog.values():
+        _record_adt(
+            definition.name,
+            [(local, c.type, c.arity, c.rank) for local, c in definition.constructors.items()],
+        )
+    for alias, definitions in interfaces.items():
+        for definition in definitions.values():
+            for local, c in definition.constructors.items():
+                ctor_lookup[f'{alias}::{local}'] = (definition.name, c.rank)
+    for name, params, variants in ds:
+        owner = public_names.get(name, name)
+        _record_adt(
+            owner,
+            [(label, env[label].type, len(fields), rank)
+             for rank, (label, fields) in enumerate(variants)],
+        )
+        for rank, (label, _) in enumerate(variants):
+            ctor_lookup[label] = (owner, rank)
     for name, params, variants in ds:
         if name in public_names:
             members = {}
@@ -205,7 +240,8 @@ def prepare(source, diagrams=None, bindings=None, dependencies=None, *,
                            'kind': kind, 'message': message})
     effect_info = inf.plan_info.get(id(e))
     return Unit(inferred, e, vals, dict(dependencies or {}), exports, catalog,
-                revision, tuple(issues), effect_info, effect_info, typed_ir)
+                revision, tuple(issues), effect_info, effect_info, typed_ir,
+                adts, ctor_lookup)
 
 
 def with_arguments(unit, args):

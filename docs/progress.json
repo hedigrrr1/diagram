@@ -30,7 +30,7 @@
           "item": "Eq and Ord classes with deriving",
           "status": "done",
           "evidence": "tests/test_equality.py",
-          "next": "Interpreter and VM: every instance. Native: Int, and == on Text."
+          "next": ""
         },
         {
           "item": "Compile-time exhaustiveness and redundant-arm checks",
@@ -82,10 +82,9 @@
         },
         {
           "item": "Native Eq/Ord beyond Int, and Int64/Word64",
-          "status": "open",
-          "help": true,
-          "evidence": "",
-          "next": "Text ordering (UTF-8 byte order), Bool, Unit, pairs, records and derived data in flow IR, plus Int64/Word64 registers; must match functional.compare_values."
+          "status": "done",
+          "evidence": "tests/test_flow_native_eq_ord.py",
+          "next": ""
         }
       ]
     },

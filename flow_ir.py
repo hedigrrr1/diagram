@@ -9,14 +9,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import operator
 
 from bytecode import MAX_BYTES, OPS as GRAPH_OPS
 from core import DiagramError
-from functional import setup
+from functional import INT64_MAX, INT64_MIN, WORD64_MODULUS, _int64_ops, _word64_ops, setup
 
 FORMAT = 'diagram-flow-v1'
 VALUE_TYPES = {int: 'Int', bool: 'Bool', str: 'Text', type(None): 'Unit'}
-SCALARS = frozenset(VALUE_TYPES.values())
+SCALARS = frozenset({'Int', 'Bool', 'Text', 'Unit', 'Int64', 'Word64'})
 
 
 def _operations():
@@ -38,6 +39,17 @@ def _operations():
           ('eq_int', 'lt_int', 'le_int', 'gt_int', 'ge_int')),
     ):
         ops[name] = (domain, result, functional_values[name].fn)
+    ops['lt_text'] = (('Text', 'Text'), 'Bool', operator.lt)
+    i64 = _int64_ops()
+    w64 = _word64_ops()
+    for prefix, table, typ in (('i64', i64, 'Int64'), ('w64', w64, 'Word64')):
+        for op_name in ('from_int', 'to_int', 'add', 'sub', 'mul', 'neg', 'div', 'mod'):
+            domain, result, fn = table[op_name]
+            ops[f'{prefix}_{op_name}'] = (domain, result, fn)
+        for cmp_name, fn in (('eq', operator.eq), ('lt', operator.lt),
+                             ('le', operator.le), ('gt', operator.gt),
+                             ('ge', operator.ge)):
+            ops[f'{prefix}_{cmp_name}'] = ((typ, typ), 'Bool', fn)
     return ops
 
 
@@ -111,6 +123,16 @@ def _operation(instruction, registers, signatures):
         if typ is None:
             raise DiagramError('invalid flow scalar constant')
         return tuple(instruction), (typ,)
+    if op == 'const_i64' and len(instruction) == 2:
+        value = instruction[1]
+        if type(value) is not int or not INT64_MIN <= value <= INT64_MAX:
+            raise DiagramError('invalid flow Int64 constant')
+        return tuple(instruction), ('Int64',)
+    if op == 'const_w64' and len(instruction) == 2:
+        value = instruction[1]
+        if type(value) is not int or not 0 <= value < WORD64_MODULUS:
+            raise DiagramError('invalid flow Word64 constant')
+        return tuple(instruction), ('Word64',)
     if op == 'call' and len(instruction) == 3:
         target, args = _edge(instruction[1], instruction[2], registers, signatures)
         results = signatures[target].results
@@ -242,8 +264,17 @@ class Program:
         """Run the flow program; fuel is an opt-in step bound (None: unbounded)."""
         if fuel is not None and (type(fuel) is not int or fuel <= 0):
             raise DiagramError('flow fuel must be a positive integer')
-        if type(args) not in (tuple, list) or tuple(VALUE_TYPES.get(type(v)) for v in args) != self.params:
+        if type(args) not in (tuple, list) or len(args) != len(self.params):
             raise DiagramError('flow arguments do not match entry parameters')
+        for value, expected in zip(args, self.params):
+            if expected == 'Int64':
+                ok = type(value) is int and INT64_MIN <= value <= INT64_MAX
+            elif expected == 'Word64':
+                ok = type(value) is int and 0 <= value < WORD64_MODULUS
+            else:
+                ok = VALUE_TYPES.get(type(value)) == expected
+            if not ok:
+                raise DiagramError('flow arguments do not match entry parameters')
         block = self.blocks[0]
         registers = list(args)
         pc = 0
@@ -260,7 +291,7 @@ class Program:
                     block = self.blocks[target]
                     registers = [registers[ref] for ref in refs]
                     pc = 0
-                elif op == 'const':
+                elif op in ('const', 'const_i64', 'const_w64'):
                     registers.append(operands[0])
                 else:
                     registers.append(OPS[op][2](*(registers[ref] for ref in operands)))

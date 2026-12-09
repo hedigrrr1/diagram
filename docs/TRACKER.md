@@ -4,12 +4,12 @@
 
 Release 3.10.0-alpha43, updated 2026-12-09. Status of the items listed here, judged by executable evidence in this repository. It is not a percentage of the roadmap.
 
-**28 tracked items: 16 done, 5 partial, 7 open.**
+**28 tracked items: 17 done, 5 partial, 6 open.**
 
 | Area | Done | Partial | Open |
 |---|---:|---:|---:|
 | [Core language](#core-language) | 6 | 0 | 0 |
-| [Execution engines](#execution-engines) | 4 | 0 | 2 |
+| [Execution engines](#execution-engines) | 5 | 0 | 1 |
 | [Self-hosting compiler](#self-hosting-compiler) | 1 | 1 | 2 |
 | [Tooling](#tooling) | 4 | 0 | 1 |
 | [Semantics and verification](#semantics-and-verification) | 1 | 1 | 1 |
@@ -19,7 +19,6 @@ Release 3.10.0-alpha43, updated 2026-12-09. Status of the items listed here, jud
 
 Self-contained items with a clear test to write first.
 
-- **Native Eq/Ord beyond Int, and Int64/Word64** (Execution engines): Text ordering (UTF-8 byte order), Bool, Unit, pairs, records and derived data in flow IR, plus Int64/Word64 registers; must match functional.compare_values.
 - **Native lexer** (Self-hosting compiler): Opt-in (DIAGRAM_LEXER=native). Quadratic because char_at/codepoint_at rescan UTF-8 from the start, output is built by repeated ++, and native Text memory is never freed. Needs a Text cursor and a non-copying output path in the native runtime.
 
 ## Core language
@@ -31,7 +30,7 @@ Functional .df source: syntax, types, evaluation.
 | Syntax, ADTs, records, pattern matching | done | [`tests/test_v3.py`](../tests/test_v3.py) | — |
 | Unbounded evaluation (fuel opt-in, deep non-tail recursion) | done | [`tests/test_fundamentals.py`](../tests/test_fundamentals.py) | — |
 | Large modules (10,000 top-level definitions) | done | [`tests/test_fundamentals.py`](../tests/test_fundamentals.py) | Type checking is still recursive; it runs on a large-stack thread. |
-| Eq and Ord classes with deriving | done | [`tests/test_equality.py`](../tests/test_equality.py) | Interpreter and VM: every instance. Native: Int, and == on Text. |
+| Eq and Ord classes with deriving | done | [`tests/test_equality.py`](../tests/test_equality.py) | — |
 | Compile-time exhaustiveness and redundant-arm checks | done | [`tests/test_fundamentals.py`](../tests/test_fundamentals.py) | fun and fun-check warn with file:line:col; runtime match failures name the match. |
 | One meaning for Int | done | [`tests/test_equality.py`](../tests/test_equality.py) | Int is the integers; Int64 (checked) and Word64 (modular) are explicit types. Native runs the checked 64-bit subset of Int. |
 
@@ -46,7 +45,7 @@ Interpreter, functional VM, native flow executables.
 | Standalone native Int/Bool/Unit/Text executables | done | [`tests/test_flow_native.py`](../tests/test_flow_native.py) | — |
 | Native fuel opt-in and stack-budget call depth | done | [`tests/test_fundamentals.py`](../tests/test_fundamentals.py) | — |
 | Native lists, closures and garbage collection | open | — | Multi-release effort; needs a runtime value representation first. |
-| Native Eq/Ord beyond Int, and Int64/Word64 | open | — | Text ordering (UTF-8 byte order), Bool, Unit, pairs, records and derived data in flow IR, plus Int64/Word64 registers; must match functional.compare_values. |
+| Native Eq/Ord beyond Int, and Int64/Word64 | done | [`tests/test_flow_native_eq_ord.py`](../tests/test_flow_native_eq_ord.py) | — |
 
 ## Self-hosting compiler
 

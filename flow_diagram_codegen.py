@@ -18,10 +18,20 @@ CONSTRUCTORS = {'add': 'Add', 'sub': 'Sub', 'mul': 'Mul', 'neg': 'Neg',
                 'inc': 'Inc', 'dec': 'Dec', 'double': 'Double',
                 'div_int': 'Div', 'mod_int': 'Mod', 'eq': 'Eq',
                 'eq_int': 'EqInt', 'lt_int': 'Lt', 'le_int': 'Le',
-                'gt_int': 'Gt', 'ge_int': 'Ge', 'not': 'Not'}
+                'gt_int': 'Gt', 'ge_int': 'Ge', 'not': 'Not',
+                'i64_from_int': 'CopyInt', 'i64_to_int': 'CopyInt',
+                'i64_add': 'Add', 'i64_sub': 'Sub', 'i64_mul': 'Mul',
+                'i64_neg': 'Neg', 'i64_div': 'Div', 'i64_mod': 'Mod',
+                'i64_eq': 'EqInt', 'i64_lt': 'Lt', 'i64_le': 'Le',
+                'i64_gt': 'Gt', 'i64_ge': 'Ge',
+                'w64_from_int': 'CopyInt', 'w64_to_int': 'W64ToInt',
+                'w64_add': 'W64Add', 'w64_sub': 'W64Sub', 'w64_mul': 'W64Mul',
+                'w64_neg': 'W64Neg', 'w64_div': 'W64Div', 'w64_mod': 'W64Mod',
+                'w64_eq': 'W64Eq', 'w64_lt': 'W64Lt', 'w64_le': 'W64Le',
+                'w64_gt': 'W64Gt', 'w64_ge': 'W64Ge'}
 TEXT_CONSTRUCTORS = {'upper': 'Upper', 'reverse': 'Reverse',
                      'concat': 'Concat', 'length': 'Length', 'to_text': 'ToText',
-                     'eq_text': 'EqText', 'char_at': 'CharAt',
+                     'eq_text': 'EqText', 'lt_text': 'LtText', 'char_at': 'CharAt',
                      'codepoint_at': 'CodepointAt'}
 BATCH = 128
 
@@ -33,7 +43,7 @@ def _unit(source):
 
 def _variant(op, dest, value_mode):
     tag = op[0]
-    if tag == 'const':
+    if tag in ('const', 'const_i64'):
         if value_mode and type(op[1]) is str:
             from flow_native_text import _bytes_literal, _constant
             data = _constant(op[1])
@@ -41,6 +51,8 @@ def _variant(op, dest, value_mode):
                     'fields': [_bytes_literal(data), len(data), dest]}
         value = int(op[1]) if op[1] is not None else 0
         return {'constructor': 'Const', 'fields': [value, dest]}
+    if tag == 'const_w64':
+        return {'constructor': 'ConstW64', 'fields': [op[1], dest]}
     if tag == 'call':
         return {'constructor': 'Call', 'fields': [op[1], list(op[2]), dest]}
     if tag == 'call_many':
@@ -102,7 +114,7 @@ def emit_value_block(block):
 def emit_io(program, value_mode):
     """Return per-argument and per-result C lines from the Diagram frontend."""
     from flow_native_bootstrap import io_fragments
-    codes = {'Int': 0, 'Bool': 1, 'Unit': 2, 'Text': 3}
+    codes = {'Int': 0, 'Bool': 1, 'Unit': 2, 'Text': 3, 'Int64': 4, 'Word64': 5}
     if any(typ not in codes or (typ == 'Text' and not value_mode)
            for typ in (*program.params, *program.results)):
         raise DiagramError('Diagram native interface received unsupported type')

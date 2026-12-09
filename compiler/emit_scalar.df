@@ -1,12 +1,17 @@
 // Scalar instruction code generation in Diagram. Python supplies checked IR.
-pub type Instr = Const(Int,Int) | Call(Int,[Int],Int)
+pub type Instr = Const(Int,Int) | ConstW64(Int,Int) | Call(Int,[Int],Int)
   | CallMany(Int,[Int],Int,Int)
   | Add(Int,Int,Int) | Sub(Int,Int,Int) | Mul(Int,Int,Int)
   | Neg(Int,Int) | Inc(Int,Int) | Dec(Int,Int) | Double(Int,Int)
   | Div(Int,Int,Int) | Mod(Int,Int,Int)
   | Eq(Int,Int,Int) | EqInt(Int,Int,Int)
   | Lt(Int,Int,Int) | Le(Int,Int,Int)
-  | Gt(Int,Int,Int) | Ge(Int,Int,Int) | Not(Int,Int);
+  | Gt(Int,Int,Int) | Ge(Int,Int,Int) | Not(Int,Int)
+  | CopyInt(Int,Int) | W64ToInt(Int,Int)
+  | W64Add(Int,Int,Int) | W64Sub(Int,Int,Int) | W64Mul(Int,Int,Int)
+  | W64Neg(Int,Int) | W64Div(Int,Int,Int) | W64Mod(Int,Int,Int)
+  | W64Eq(Int,Int,Int) | W64Lt(Int,Int,Int) | W64Le(Int,Int,Int)
+  | W64Gt(Int,Int,Int) | W64Ge(Int,Int,Int);
 pub type End = Return([Int]) | Jump(Int,[Int])
   | Branch(Int,Int,[Int],Int,[Int]);
 let reg n = "r" ++ to_text(n) in
@@ -65,6 +70,7 @@ let emit_end ending = match ending with
 end in
 let emit op = match op with
   | Const(value,dest) -> "        int64_t " ++ reg(dest) ++ " = " ++ literal(value) ++ ";"
+  | ConstW64(value,dest) -> "        int64_t " ++ reg(dest) ++ " = (int64_t)UINT64_C(" ++ to_text(value) ++ ");"
   | Call(target,refs,dest) ->
       let d = to_text(dest) in
       "        if (diagram_stack_exhausted()) return 4;\n" ++
@@ -100,9 +106,11 @@ let emit op = match op with
   | Mod(a,b,dest) ->
       let left = reg(a) in let right = reg(b) in let d = reg(dest) in
       "        if (" ++ right ++ " == 0) return 5;\n" ++
-      "        if (" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1) return 1;\n" ++
-      "        int64_t " ++ d ++ " = " ++ left ++ " % " ++ right ++ ";\n" ++
-      "        if (" ++ d ++ " && ((" ++ d ++ " < 0) != (" ++ right ++ " < 0))) " ++ d ++ " += " ++ right ++ ";"
+      "        int64_t " ++ d ++ " = 0;\n" ++
+      "        if (!(" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1)) {\n" ++
+      "          " ++ d ++ " = " ++ left ++ " % " ++ right ++ ";\n" ++
+      "          if (" ++ d ++ " && ((" ++ d ++ " < 0) != (" ++ right ++ " < 0))) " ++ d ++ " += " ++ right ++ ";\n" ++
+      "        }"
   | Eq(a,b,dest) -> comparison("==",a,b,dest)
   | EqInt(a,b,dest) -> comparison("==",a,b,dest)
   | Lt(a,b,dest) -> comparison("<",a,b,dest)
@@ -110,6 +118,25 @@ let emit op = match op with
   | Gt(a,b,dest) -> comparison(">",a,b,dest)
   | Ge(a,b,dest) -> comparison(">=",a,b,dest)
   | Not(a,dest) -> "        int64_t " ++ reg(dest) ++ " = !" ++ reg(a) ++ ";"
+  | CopyInt(a,dest) -> "        int64_t " ++ reg(dest) ++ " = " ++ reg(a) ++ ";"
+  | W64ToInt(a,dest) ->
+      "        if ((uint64_t)" ++ reg(a) ++ " > (uint64_t)INT64_MAX) return 1;\n" ++
+      "        int64_t " ++ reg(dest) ++ " = " ++ reg(a) ++ ";"
+  | W64Add(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (int64_t)((uint64_t)" ++ reg(a) ++ " + (uint64_t)" ++ reg(b) ++ ");"
+  | W64Sub(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (int64_t)((uint64_t)" ++ reg(a) ++ " - (uint64_t)" ++ reg(b) ++ ");"
+  | W64Mul(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (int64_t)((uint64_t)" ++ reg(a) ++ " * (uint64_t)" ++ reg(b) ++ ");"
+  | W64Neg(a,dest) -> "        int64_t " ++ reg(dest) ++ " = (int64_t)(UINT64_C(0) - (uint64_t)" ++ reg(a) ++ ");"
+  | W64Div(a,b,dest) ->
+      "        if (" ++ reg(b) ++ " == 0) return 5;\n" ++
+      "        int64_t " ++ reg(dest) ++ " = (int64_t)((uint64_t)" ++ reg(a) ++ " / (uint64_t)" ++ reg(b) ++ ");"
+  | W64Mod(a,b,dest) ->
+      "        if (" ++ reg(b) ++ " == 0) return 5;\n" ++
+      "        int64_t " ++ reg(dest) ++ " = (int64_t)((uint64_t)" ++ reg(a) ++ " % (uint64_t)" ++ reg(b) ++ ");"
+  | W64Eq(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (uint64_t)" ++ reg(a) ++ " == (uint64_t)" ++ reg(b) ++ ";"
+  | W64Lt(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (uint64_t)" ++ reg(a) ++ " < (uint64_t)" ++ reg(b) ++ ";"
+  | W64Le(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (uint64_t)" ++ reg(a) ++ " <= (uint64_t)" ++ reg(b) ++ ";"
+  | W64Gt(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (uint64_t)" ++ reg(a) ++ " > (uint64_t)" ++ reg(b) ++ ";"
+  | W64Ge(a,b,dest) -> "        int64_t " ++ reg(dest) ++ " = (uint64_t)" ++ reg(a) ++ " >= (uint64_t)" ++ reg(b) ++ ";"
 end in
 let rec reverse xs acc = match xs with
   | [] -> acc

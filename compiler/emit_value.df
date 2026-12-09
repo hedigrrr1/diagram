@@ -1,6 +1,6 @@
 // Value-register C emission for checked Text, Unit, Bool and Int flow.
 // The host validates IR and pre-encodes UTF-8 Text constants as C byte literals.
-pub type Instr = Const(Int,Int) | TextConst(Text,Int,Int)
+pub type Instr = Const(Int,Int) | ConstW64(Int,Int) | TextConst(Text,Int,Int)
   | Call(Int,[Int],Int)
   | CallMany(Int,[Int],Int,Int)
   | Add(Int,Int,Int) | Sub(Int,Int,Int) | Mul(Int,Int,Int)
@@ -9,8 +9,13 @@ pub type Instr = Const(Int,Int) | TextConst(Text,Int,Int)
   | Eq(Int,Int,Int) | EqInt(Int,Int,Int)
   | Lt(Int,Int,Int) | Le(Int,Int,Int)
   | Gt(Int,Int,Int) | Ge(Int,Int,Int) | Not(Int,Int)
+  | CopyInt(Int,Int) | W64ToInt(Int,Int)
+  | W64Add(Int,Int,Int) | W64Sub(Int,Int,Int) | W64Mul(Int,Int,Int)
+  | W64Neg(Int,Int) | W64Div(Int,Int,Int) | W64Mod(Int,Int,Int)
+  | W64Eq(Int,Int,Int) | W64Lt(Int,Int,Int) | W64Le(Int,Int,Int)
+  | W64Gt(Int,Int,Int) | W64Ge(Int,Int,Int)
   | Upper(Int,Int) | Reverse(Int,Int) | Concat(Int,Int,Int)
-  | Length(Int,Int) | ToText(Int,Int) | EqText(Int,Int,Int)
+  | Length(Int,Int) | ToText(Int,Int) | EqText(Int,Int,Int) | LtText(Int,Int,Int)
   | CharAt(Int,Int,Int) | CodepointAt(Int,Int,Int);
 pub type End = Return([Int]) | Jump(Int,[Int])
   | Branch(Int,Int,[Int],Int,[Int]);
@@ -78,6 +83,7 @@ let text_call name refs dest extra =
 in
 let emit op = match op with
   | Const(value,dest) -> "        Value " ++ reg(dest) ++ " = {.n=" ++ literal(value) ++ "};"
+  | ConstW64(value,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(int64_t)UINT64_C(" ++ to_text(value) ++ ")};"
   | TextConst(bytes,size,dest) ->
       "        Value " ++ reg(dest) ++ " = {.s=(const unsigned char*)" ++ bytes ++ ", .len=" ++ to_text(size) ++ "};"
   | Call(target,refs,dest) ->
@@ -116,10 +122,11 @@ let emit op = match op with
   | Mod(a,b,dest) ->
       let left = val(a) in let right = val(b) in let d = reg(dest) in
       "        if (" ++ right ++ " == 0) return 5;\n" ++
-      "        if (" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1) return 1;\n" ++
       "        Value " ++ d ++ " = {0};\n" ++
-      "        " ++ d ++ ".n = " ++ left ++ " % " ++ right ++ ";\n" ++
-      "        if (" ++ d ++ ".n && ((" ++ d ++ ".n < 0) != (" ++ right ++ " < 0))) " ++ d ++ ".n += " ++ right ++ ";"
+      "        if (!(" ++ left ++ " == INT64_MIN && " ++ right ++ " == -1)) {\n" ++
+      "          " ++ d ++ ".n = " ++ left ++ " % " ++ right ++ ";\n" ++
+      "          if (" ++ d ++ ".n && ((" ++ d ++ ".n < 0) != (" ++ right ++ " < 0))) " ++ d ++ ".n += " ++ right ++ ";\n" ++
+      "        }"
   | Eq(a,b,dest) -> comparison("==",a,b,dest)
   | EqInt(a,b,dest) -> comparison("==",a,b,dest)
   | Lt(a,b,dest) -> comparison("<",a,b,dest)
@@ -127,10 +134,34 @@ let emit op = match op with
   | Gt(a,b,dest) -> comparison(">",a,b,dest)
   | Ge(a,b,dest) -> comparison(">=",a,b,dest)
   | Not(a,dest) -> "        Value " ++ reg(dest) ++ " = {.n=!" ++ val(a) ++ "};"
+  | CopyInt(a,dest) -> "        Value " ++ reg(dest) ++ " = {.n=" ++ val(a) ++ "};"
+  | W64ToInt(a,dest) ->
+      "        if ((uint64_t)" ++ val(a) ++ " > (uint64_t)INT64_MAX) return 1;\n" ++
+      "        Value " ++ reg(dest) ++ " = {.n=" ++ val(a) ++ "};"
+  | W64Add(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(int64_t)((uint64_t)" ++ val(a) ++ " + (uint64_t)" ++ val(b) ++ ")};"
+  | W64Sub(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(int64_t)((uint64_t)" ++ val(a) ++ " - (uint64_t)" ++ val(b) ++ ")};"
+  | W64Mul(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(int64_t)((uint64_t)" ++ val(a) ++ " * (uint64_t)" ++ val(b) ++ ")};"
+  | W64Neg(a,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(int64_t)(UINT64_C(0) - (uint64_t)" ++ val(a) ++ ")};"
+  | W64Div(a,b,dest) ->
+      "        if (" ++ val(b) ++ " == 0) return 5;\n" ++
+      "        Value " ++ reg(dest) ++ " = {.n=(int64_t)((uint64_t)" ++ val(a) ++ " / (uint64_t)" ++ val(b) ++ ")};"
+  | W64Mod(a,b,dest) ->
+      "        if (" ++ val(b) ++ " == 0) return 5;\n" ++
+      "        Value " ++ reg(dest) ++ " = {.n=(int64_t)((uint64_t)" ++ val(a) ++ " % (uint64_t)" ++ val(b) ++ ")};"
+  | W64Eq(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " == (uint64_t)" ++ val(b) ++ "};"
+  | W64Lt(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " < (uint64_t)" ++ val(b) ++ "};"
+  | W64Le(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " <= (uint64_t)" ++ val(b) ++ "};"
+  | W64Gt(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " > (uint64_t)" ++ val(b) ++ "};"
+  | W64Ge(a,b,dest) -> "        Value " ++ reg(dest) ++ " = {.n=(uint64_t)" ++ val(a) ++ " >= (uint64_t)" ++ val(b) ++ "};"
   | EqText(a,b,dest) ->
       let left = reg(a) in let right = reg(b) in
       "        Value " ++ reg(dest) ++ " = {.n=" ++ left ++ ".len == " ++ right ++ ".len && " ++
       "(!" ++ left ++ ".len || !memcmp(" ++ left ++ ".s, " ++ right ++ ".s, " ++ left ++ ".len))};"
+  | LtText(a,b,dest) ->
+      let left = reg(a) in let right = reg(b) in let d = to_text(dest) in
+      "        size_t lt_len" ++ d ++ " = " ++ left ++ ".len < " ++ right ++ ".len ? " ++ left ++ ".len : " ++ right ++ ".len;\n" ++
+      "        int lt_cmp" ++ d ++ " = lt_len" ++ d ++ " ? memcmp(" ++ left ++ ".s, " ++ right ++ ".s, lt_len" ++ d ++ ") : 0;\n" ++
+      "        Value r" ++ d ++ " = {.n=lt_cmp" ++ d ++ " < 0 || (lt_cmp" ++ d ++ " == 0 && " ++ left ++ ".len < " ++ right ++ ".len)};"
   | CharAt(a,b,dest) ->
       let source = reg(a) in let index = val(b) in let d = to_text(dest) in
       "        Value r" ++ d ++ " = {.s=(const unsigned char*)\"\", .len=0};\n" ++

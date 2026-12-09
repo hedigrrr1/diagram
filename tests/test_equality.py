@@ -306,11 +306,9 @@ class CrossBackend(unittest.TestCase):
 
     def test_native_rejects_comparisons_it_cannot_compute(self):
         unsupported = {
-            'fun (x : Text) y -> x < y': 'supports < on Int only, not on Text',
-            'fun (x : Bool) y -> x == y': 'not on Bool',
-            'fun (x : Int) y -> (x, y) == (y, x)': r'not on \(Int, Int\)',
-            'fun (x : Int64) -> x': 'does not support Int64',
-            'fun (x : Int) -> int64.from_int(x) == int64.from_int(x)': 'not on Int64',
+            'fun (x : Int) y -> [x] == [y]': 'not support == on \\[Int\\]',
+            'type Tree = Leaf | Node(Tree, Int, Tree) deriving Eq, Ord; fun x -> Leaf == Node(Leaf, x, Leaf)': 'recursive data type',
+            'type Color = Red | Blue deriving Eq, Ord; fun (c : Color) -> c == Red': 'entry boundary does not support data type',
         }
         for source, message in unsupported.items():
             with self.subTest(source=source), self.assertRaisesRegex(DiagramError, message):
